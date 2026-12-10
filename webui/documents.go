@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -95,6 +97,41 @@ func (h *Handler) handleDocumentRaw(w http.ResponseWriter, r *http.Request) {
 		"meta":      doc.Meta,
 		"body":      doc.Body,
 	})
+}
+
+// handleDocumentDownload streams one vault file back byte for byte (YAML
+// front-matter included), for the reader's Download button. The dashboard
+// fetches it with the admin token and saves it via a Blob, so the response
+// never has to carry credentials in a URL. ServeContent provides Range
+// requests and conditional GETs for large files.
+func (h *Handler) handleDocumentDownload(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rel == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("path is required"))
+		return
+	}
+	abs, err := h.eng.DocumentAbsPath(rel)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("document not found: %s", rel))
+		return
+	}
+	name := filepath.Base(abs)
+	if ct := mime.TypeByExtension(filepath.Ext(name)); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	http.ServeContent(w, r, name, st.ModTime(), f)
 }
 
 // handleDocumentImport files a folder of raw material into the vault. It is

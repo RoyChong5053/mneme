@@ -3,6 +3,7 @@ package mcp
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/RoyChong5053/rag-mcp-server/engine"
 )
@@ -10,6 +11,15 @@ import (
 // The documents vault is the raw-text half of the system. The vector side
 // answers "what did I learn about X"; the vault answers "where is that exact
 // string". These tools are the second half.
+
+// read_document output budgets, in runes. A converted book can be millions
+// of runes; without a cap one careless call fills the caller's context
+// window. The default keeps a single read to a few thousand tokens, the
+// ceiling bounds even an explicit max_chars.
+const (
+	defaultReadMaxChars = 12000
+	hardReadMaxChars    = 60000
+)
 
 // RegisterDocumentTools registers the document tools with the server.
 func RegisterDocumentTools(server *Server, eng *engine.Engine) {
@@ -102,7 +112,8 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 		Name: "read_document",
 		Description: "Read one document out of the vault. " +
 			"Use it after search_document when the matching line is not enough and the whole document is needed. " +
-			"The path is the one search_document returned, relative to the vault root.",
+			"The path is the one search_document returned, relative to the vault root. " +
+			"Output is capped at max_chars runes (default 12000, hard ceiling 60000): when truncated the result says so and tells you the next from_line to continue from, so a book is read in deliberate pages instead of blown into the context window at once.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -118,6 +129,10 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 					"type":        "integer",
 					"description": "Optional: last line to return (1-based).",
 				},
+				"max_chars": map[string]any{
+					"type":        "integer",
+					"description": "Optional: rune budget for this read (default 12000, hard ceiling 60000). Output beyond the budget is truncated with a continuation note.",
+				},
 			},
 			"required": []string{"path"},
 		},
@@ -131,6 +146,9 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 			return nil, err
 		}
 		body := doc.Body
+		totalLines := strings.Count(body, "\n") + 1
+		totalRunes := utf8.RuneCountInString(body)
+		effFrom, effTo := 1, totalLines
 		from := getIntArg(args, "from_line", 0)
 		to := getIntArg(args, "to_line", 0)
 		if from > 0 || to > 0 {
@@ -145,6 +163,30 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 				to = len(lines)
 			}
 			body = strings.Join(lines[from-1:to], "\n")
+			effFrom, effTo = from, to
+		}
+		budget := getIntArg(args, "max_chars", 0)
+		if budget <= 0 {
+			budget = defaultReadMaxChars
+		}
+		if budget > hardReadMaxChars {
+			budget = hardReadMaxChars
+		}
+		suffix := ""
+		if totalRunes > 0 && utf8.RuneCountInString(body) > budget {
+			cut := len(body)
+			n := 0
+			for idx := range body {
+				if n == budget {
+					cut = idx
+					break
+				}
+				n++
+			}
+			lastShown := effFrom + strings.Count(body[:cut], "\n")
+			body = body[:cut]
+			suffix = fmt.Sprintf("\n[truncated: showing %d of %d runes (lines %d-%d of %d). Continue with from_line=%d (raise max_chars up to %d if you need larger pages).]",
+				budget, totalRunes, effFrom, lastShown, totalLines, lastShown+1, hardReadMaxChars)
 		}
 		var b strings.Builder
 		b.WriteString(fmt.Sprintf("Path: %s\n", doc.Rel))
@@ -161,8 +203,10 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 		if doc.Meta.FetchedAt != "" {
 			b.WriteString(fmt.Sprintf("Filed: %s\n", doc.Meta.FetchedAt))
 		}
+		b.WriteString(fmt.Sprintf("Lines: %d-%d of %d\n", effFrom, effTo, totalLines))
 		b.WriteString("\n")
 		b.WriteString(body)
+		b.WriteString(suffix)
 		return b.String(), nil
 	})
 

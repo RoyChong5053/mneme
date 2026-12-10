@@ -1,11 +1,13 @@
 package mcp
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/rag-mcp-server/settings"
 )
 
 // The MCP surface is the work surface: recall, store, delete, the document
@@ -100,5 +102,79 @@ func TestFormatSearchResultsReturnsFullText(t *testing.T) {
 	}
 	if !utf8.ValidString(out) {
 		t.Fatal("result payload must stay valid UTF-8")
+	}
+}
+
+// read_document must never dump a whole book into the caller's context: the
+// output is capped, the truncation is reported with a continuation line,
+// and an explicit from_line resumes where the previous read stopped.
+func TestReadDocumentCapsOutputAndResumes(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &engine.EngineConfig{
+		VectraDir:    filepath.Join(dir, "Vectra"),
+		Backend:      engine.BackendVectra,
+		DocsDir:      dir,
+		DocumentsDir: filepath.Join(dir, "documents"),
+		RegistryPath: filepath.Join(dir, "collections.json"),
+	}
+	eng, err := engine.NewEngine(cfg, settings.New(filepath.Join(dir, "settings.json"), settings.Settings{}))
+	if err != nil {
+		t.Fatalf("engine: %v", err)
+	}
+	file, err := eng.FileDocument(engine.Document{
+		Channel: engine.DocChannelUpload,
+		Title:   "big book",
+		Text:    strings.Repeat("a line of text\n", 3000),
+	})
+	if err != nil {
+		t.Fatalf("file document: %v", err)
+	}
+
+	s := NewServer()
+	RegisterDocumentTools(s, eng)
+	handler := s.handlers["read_document"]
+	if handler == nil {
+		t.Fatal("read_document handler not registered")
+	}
+	call := func(args map[string]any) string {
+		t.Helper()
+		args["path"] = file.Rel
+		out, err := handler(args)
+		if err != nil {
+			t.Fatalf("read_document: %v", err)
+		}
+		text, ok := out.(string)
+		if !ok {
+			t.Fatalf("read_document returned %T, want string", out)
+		}
+		return text
+	}
+
+	// Default read: capped near the default budget, not the whole 45k runes.
+	out := call(map[string]any{})
+	if n := utf8.RuneCountInString(out); n > 14000 {
+		t.Fatalf("default read returned %d runes, want <= 14000 with truncation note", n)
+	}
+	if !strings.Contains(out, "[truncated:") || !strings.Contains(out, "from_line=") {
+		t.Fatalf("truncated read must name the continuation: %q", out[len(out)-220:])
+	}
+
+	// Resuming from a later line works and names its own range.
+	out = call(map[string]any{"from_line": float64(2000)})
+	if !strings.Contains(out, "Lines: 2000-") {
+		t.Fatalf("resume read should start at line 2000: %q", out[:160])
+	}
+
+	// A larger explicit budget returns more, still bounded by the ceiling.
+	out = call(map[string]any{"max_chars": float64(40000)})
+	if !strings.Contains(out, "[truncated:") {
+		t.Fatal("40k budget on a 45k document should still truncate")
+	}
+	out = call(map[string]any{"max_chars": float64(100000)})
+	if strings.Contains(out, "[truncated:") {
+		t.Fatal("budget above the document size must not truncate")
+	}
+	if !strings.Contains(out, "a line of text") {
+		t.Fatal("full read should contain the document body")
 	}
 }

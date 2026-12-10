@@ -150,3 +150,51 @@ func TestDocumentUploadFilesIntoTheVault(t *testing.T) {
 		t.Fatalf("the document was not written: %v", err)
 	}
 }
+
+// The download endpoint streams the vault file byte for byte (front-matter
+// included), honours Range requests, and refuses to leave the vault.
+func TestDocumentDownloadStreamsOriginalFile(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	file, err := eng.FileDocument(engine.Document{
+		Channel: engine.DocChannelUpload,
+		Title:   "my book",
+		Text:    "# Chapter 1\nhello book\n",
+	})
+	if err != nil {
+		t.Fatalf("file document: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/api/documents/download?path="+file.Rel, nil)
+	rec := httptest.NewRecorder()
+	h.handleDocumentDownload(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "# Chapter 1\nhello book") {
+		t.Fatalf("download should stream the original body, got %q", body)
+	}
+	if !strings.Contains(body, "title:") {
+		t.Fatalf("download should keep the front-matter, got %q", body)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("Content-Disposition = %q, want attachment", cd)
+	}
+
+	// Range: the first five bytes only.
+	req = httptest.NewRequest("GET", "/api/documents/download?path="+file.Rel, nil)
+	req.Header.Set("Range", "bytes=0-4")
+	rec = httptest.NewRecorder()
+	h.handleDocumentDownload(rec, req)
+	if rec.Code != 206 || rec.Body.Len() != 5 {
+		t.Fatalf("range request: status = %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+
+	// A path escaping the vault is refused.
+	req = httptest.NewRequest("GET", "/api/documents/download?path=../settings.json", nil)
+	rec = httptest.NewRecorder()
+	h.handleDocumentDownload(rec, req)
+	if rec.Code != 404 {
+		t.Fatalf("escape attempt: status = %d, want 404", rec.Code)
+	}
+}

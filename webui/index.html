@@ -310,8 +310,38 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .modal h3 { margin: 0 0 8px; }
 .modal #m-body { font-size: 14px; overflow-wrap: anywhere; }
 .modal .row { justify-content: flex-end; margin-top: 16px; }
-#dm-body { background: var(--bg); color: var(--muted); font: 12px/1.5 var(--mono); padding: 12px; max-height: 62vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 10px 0 0; }
+#dm-body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--reader-fs, 15px); line-height: 1.75; padding: 16px 20px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-sm); position: relative; }
 #dm-body div.hit { background: var(--warn-soft); color: #ffe9a8; border-left: 3px solid var(--warn); padding-left: 6px; }
+#dm-body .h { font-weight: 700; line-height: 1.4; color: var(--text); margin-top: .7em; }
+#dm-body .h:first-child { margin-top: 0; }
+#dm-body .h1 { font-size: 1.45em; }
+#dm-body .h2 { font-size: 1.3em; }
+#dm-body .h3 { font-size: 1.16em; }
+#dm-body .h4, #dm-body .h5, #dm-body .h6 { font-size: 1.05em; }
+/* document reader */
+#doc-modal .modal { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+#doc-modal .modal.reader-full { max-width: 100%; height: calc(100dvh - 32px); }
+#dm-progress { height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; margin-bottom: 10px; flex: none; }
+#dm-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+.reader-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; flex: none; }
+.reader-tools .spacer { flex: 1; }
+.reader-main { display: flex; gap: 14px; min-height: 0; flex: 1; margin-top: 10px; }
+#dm-body { flex: 1; min-width: 0; min-height: 0; margin: 0; }
+#dm-toc { display: none; flex: 0 0 230px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); padding: 10px; min-height: 0; }
+#dm-toc.has { display: block; }
+#dm-toc .toc-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+.toc-item { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--muted); font-size: 12.5px; padding: 3px 6px; margin: 0; border-radius: 4px; overflow-wrap: anywhere; }
+.toc-item:hover { background: var(--surface-hover); color: var(--text); }
+.toc-item.l2 { padding-left: 16px; }
+.toc-item.l3 { padding-left: 26px; }
+.toc-item.l4, .toc-item.l5, .toc-item.l6 { padding-left: 36px; }
+.toc-item.active { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
+#dm-hit-count { font-size: 12px; color: var(--muted); min-width: 52px; text-align: center; }
+@media (max-width: 640px) {
+  .reader-main { flex-direction: column; }
+  #dm-toc { flex: none; width: 100%; max-height: 150px; }
+  #dm-body { padding: 12px 14px; line-height: 1.7; }
+}
 #login-back { position: fixed; inset: 0; background: rgba(6, 8, 11, .96); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 200; }
 #login-back.hidden { display: none; }
 #login-box { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 22px; max-width: 360px; width: 100%; box-shadow: var(--shadow); }
@@ -614,9 +644,26 @@ mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; 
 </div>
 <div id="doc-modal" class="modal-back hidden">
   <div class="modal wide" role="dialog" aria-modal="true">
+    <div id="dm-progress" aria-hidden="true"><i></i></div>
     <h3 id="dm-title"></h3>
     <div id="dm-meta" class="prov"></div>
-    <pre id="dm-body"></pre>
+    <div class="reader-tools">
+      <button type="button" onclick="readerChapter(-1)" title="Previous chapter">‹ Chapter</button>
+      <button type="button" onclick="readerChapter(1)" title="Next chapter">Chapter ›</button>
+      <span class="spacer"></span>
+      <button type="button" onclick="readerHit(-1)" title="Previous match">‹‹</button>
+      <span id="dm-hit-count"></span>
+      <button type="button" onclick="readerHit(1)" title="Next match">››</button>
+      <span class="spacer"></span>
+      <button type="button" onclick="readerFont(-1)" title="Smaller text">A−</button>
+      <button type="button" onclick="readerFont(1)" title="Larger text">A+</button>
+      <button type="button" onclick="toggleReaderFull()" title="Toggle full screen">⛶ Full</button>
+      <button type="button" onclick="downloadCurrentDoc()" title="Download this document">⭳ Download</button>
+    </div>
+    <div class="reader-main">
+      <nav id="dm-toc" aria-label="Table of contents"></nav>
+      <pre id="dm-body"></pre>
+    </div>
     <div class="row">
       <button type="button" onclick="closeDoc()">Close</button>
     </div>
@@ -1236,9 +1283,82 @@ async function docSearch() {
     box.appendChild(d);
   }
 }
+/* ---- document reader: contents, typography, resume, download ---- */
+let readerPath = null, readerHeadings = [], readerHits = [], readerHitIdx = -1, readerCurChapter = -1, readerLastSave = 0;
+function readerScrollTo(el) {
+  const pre = document.getElementById('dm-body');
+  pre.scrollTop = Math.max(0, el.offsetTop - 10);
+}
+function readerSpy() {
+  const pre = document.getElementById('dm-body');
+  const top = pre.scrollTop + 30;
+  let cur = -1;
+  readerHeadings.forEach((h, i) => { if (h.el.offsetTop <= top) cur = i; });
+  if (cur !== readerCurChapter) {
+    readerCurChapter = cur;
+    readerHeadings.forEach((h, i) => h.btn.classList.toggle('active', i === cur));
+    if (cur >= 0) readerHeadings[cur].btn.scrollIntoView({ block: 'nearest' });
+  }
+  const max = pre.scrollHeight - pre.clientHeight;
+  const pct = max > 0 ? Math.min(100, Math.round(pre.scrollTop / max * 100)) : 100;
+  document.querySelector('#dm-progress i').style.width = pct + '%';
+  const now = Date.now();
+  if (readerPath && now - readerLastSave > 300) {
+    readerLastSave = now;
+    try { localStorage.setItem('rag_pos_' + readerPath, String(Math.round(pre.scrollTop))); } catch (e) {}
+  }
+}
+function readerChapter(dir) {
+  if (!readerHeadings.length) return;
+  let target = readerCurChapter + dir;
+  if (target < 0) target = readerHeadings.length - 1;
+  if (target > readerHeadings.length - 1) target = readerHeadings.length - 1;
+  readerScrollTo(readerHeadings[target].el);
+}
+function updateHitCount() {
+  document.getElementById('dm-hit-count').textContent = readerHits.length ? (readerHitIdx + 1) + '/' + readerHits.length : '';
+}
+function readerHit(dir) {
+  if (!readerHits.length) return;
+  readerHitIdx = (readerHitIdx + dir + readerHits.length) % readerHits.length;
+  updateHitCount();
+  readerScrollTo(readerHits[readerHitIdx]);
+}
+function applyReaderFont() {
+  const fs = localStorage.getItem('rag_reader_fs') || '15';
+  document.getElementById('dm-body').style.fontSize = fs + 'px';
+}
+function readerFont(d) {
+  let cur = parseInt(localStorage.getItem('rag_reader_fs') || '15', 10) || 15;
+  cur = Math.max(12, Math.min(24, cur + d));
+  try { localStorage.setItem('rag_reader_fs', String(cur)); } catch (e) {}
+  applyReaderFont();
+}
+function toggleReaderFull() {
+  document.querySelector('#doc-modal .modal').classList.toggle('reader-full');
+  setTimeout(readerSpy, 60);
+}
+function downloadCurrentDoc() {
+  if (!readerPath) return;
+  const t = tokGet();
+  fetch('/api/documents/download?path=' + encodeURIComponent(readerPath), { headers: t ? { 'Authorization': 'Bearer ' + t } : {} })
+    .then(async r => {
+      if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
+      if (!r.ok) throw new Error(r.status);
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = readerPath.split('/').pop() || 'document';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('download started');
+    })
+    .catch(e => toast('download failed: ' + e.message, 'err'));
+}
 async function openDoc(path, q) {
   let d;
   try { d = await api('GET', '/api/documents/raw?path=' + encodeURIComponent(path)); } catch (e) { toast('open failed: ' + e.message, 'err'); return; }
+  readerPath = d.path || path;
   document.getElementById('dm-title').textContent = d.meta.title || path;
   document.getElementById('dm-meta').textContent = [
     d.meta.channel ? d.meta.channel + '/' + d.meta.category : '',
@@ -1247,17 +1367,66 @@ async function openDoc(path, q) {
     d.meta.fetched_at ? 'filed ' + d.meta.fetched_at : ''
   ].filter(Boolean).join(' · ');
   const pre = document.getElementById('dm-body');
+  const toc = document.getElementById('dm-toc');
+  toc.innerHTML = '';
+  toc.classList.remove('has');
   pre.innerHTML = '';
+  readerHeadings = [];
+  readerHits = [];
+  readerHitIdx = -1;
+  readerCurChapter = -1;
   const needle = (q || '').toLowerCase();
   for (const ln of (d.body || '').split('\n')) {
     const div = document.createElement('div');
-    div.textContent = ln;
-    if (needle && ln.toLowerCase().includes(needle)) div.className = 'hit';
+    const m = /^(#{1,6})\s+(.+)$/.exec(ln);
+    if (m && m[2].trim()) {
+      const lvl = m[1].length;
+      div.className = 'h h' + lvl;
+      div.textContent = m[2].trim();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toc-item l' + lvl;
+      btn.textContent = m[2].trim();
+      btn.title = m[2].trim();
+      btn.onclick = () => readerScrollTo(div);
+      toc.appendChild(btn);
+      readerHeadings.push({ el: div, btn: btn, level: lvl });
+    } else {
+      div.textContent = ln === '' ? ' ' : ln;
+    }
+    if (needle && ln.toLowerCase().includes(needle)) {
+      div.classList.add('hit');
+      readerHits.push(div);
+    }
     pre.appendChild(div);
   }
+  if (readerHeadings.length) {
+    const t = document.createElement('div');
+    t.className = 'toc-title';
+    t.textContent = 'Contents';
+    toc.prepend(t);
+    toc.classList.add('has');
+  }
+  applyReaderFont();
+  pre.onscroll = readerSpy;
   document.getElementById('doc-modal').classList.remove('hidden');
+  pre.scrollTop = 0;
+  const saved = parseInt(localStorage.getItem('rag_pos_' + readerPath) || '0', 10) || 0;
+  if (needle && readerHits.length) {
+    readerHitIdx = 0;
+    readerScrollTo(readerHits[0]);
+  } else if (saved > 0) {
+    pre.scrollTop = saved;
+  }
+  updateHitCount();
+  readerSpy();
 }
-function closeDoc() { document.getElementById('doc-modal').classList.add('hidden'); }
+function closeDoc() {
+  if (readerPath) {
+    try { localStorage.setItem('rag_pos_' + readerPath, String(Math.round(document.getElementById('dm-body').scrollTop))); } catch (e) {}
+  }
+  document.getElementById('doc-modal').classList.add('hidden');
+}
 async function loadDocs() {
   let j;
   try { j = await api('GET', '/api/documents?limit=100'); } catch (e) { toast('documents failed: ' + e.message, 'err'); return; }

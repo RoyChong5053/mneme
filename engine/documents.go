@@ -618,6 +618,13 @@ func (e *Engine) docAbsolutePath(rel string) (string, error) {
 	return clean, nil
 }
 
+// DocumentAbsPath resolves a vault-relative path to an absolute path,
+// refusing anything that escapes the vault. Exported for the dashboard's
+// document download endpoint, which streams the original file.
+func (e *Engine) DocumentAbsPath(rel string) (string, error) {
+	return e.docAbsolutePath(rel)
+}
+
 // UpdateDocumentMeta rewrites the front-matter of one document. It is used
 // when a document is vectorized into a collection after it was filed.
 func (e *Engine) UpdateDocumentMeta(rel string, fn func(*DocMeta)) error {
