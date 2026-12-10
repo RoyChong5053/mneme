@@ -6,21 +6,169 @@
 <meta name="theme-color" content="#111">
 <title>RAG Console</title>
 <style>
-:root { color-scheme: dark; }
-body { font-family: system-ui, sans-serif; background: #111; color: #ddd; margin: 0; padding: 0 0 env(safe-area-inset-bottom); overflow-x: clip; }
+:root {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --surface: #151a21;
+  --surface-2: #1a212b;
+  --surface-hover: #202836;
+  --border: #29313d;
+  --border-strong: #3a4555;
+  --text: #d9e1ea;
+  --muted: #9fb0c1;
+  --faint: #77879a;
+  --accent: #5b9cf5;
+  --accent-strong: #2f6fd6;
+  --accent-soft: rgba(91, 156, 245, .15);
+  --ok: #4cc38a;
+  --ok-soft: rgba(76, 195, 138, .13);
+  --warn: #e5ab3d;
+  --warn-soft: rgba(229, 171, 61, .13);
+  --bad: #f27171;
+  --bad-soft: rgba(242, 113, 113, .12);
+  --info: #7cc4e8;
+  --info-soft: rgba(124, 196, 232, .13);
+  --radius: 10px;
+  --radius-sm: 7px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shadow: 0 12px 36px rgba(0, 0, 0, .45);
+}
+* { box-sizing: border-box; }
+body {
+  font-family: var(--font); background: var(--bg); color: var(--text);
+  margin: 0; padding: 0 0 env(safe-area-inset-bottom); overflow-x: clip;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
 #layout { display: flex; align-items: flex-start; gap: 18px; padding: 16px; max-width: 1600px; margin: 0 auto; min-width: 0; overflow-x: clip; }
 #main { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-h1 { font-size: 20px; margin: 0 0 4px; display: inline; }
-#ver { margin-left: 8px; font-size: 12px; }
-#health { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; min-width: 0; max-width: 100%; overflow: clip; }
-.hb { font-size: 12px; padding: 2px 8px; border-radius: 8px; border: 1px solid #444; color: #999; white-space: nowrap; min-width: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.hb.ok { color: #8d8; border-color: #484; }
-.hb.bad { color: #f99; border-color: #a44; background: #2a1a1a; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
-.hb.slow { color: #e8a33d; border-color: #a80; }
-.hb.wait { color: #9cc; border-color: #488; }
-h2 { font-size: 16px; border-bottom: 1px solid #333; padding-bottom: 4px; margin-top: 28px; }
+h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 15px; font-weight: 650; margin: 0; }
+h3 { font-size: 16px; font-weight: 650; }
+a { color: var(--accent); }
+.dim { color: var(--muted); }
+.faint { color: var(--faint); }
+.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.mono { font-family: var(--mono); }
+.spacer { flex: 1; }
+
+/* ---- top bar + health ---- */
+.topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topbar #ver { font-size: 12px; font-family: var(--mono); color: var(--faint); }
+.health-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 4px; min-width: 0; }
+#health { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.hb {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border-strong); color: var(--muted);
+  background: var(--surface); white-space: nowrap; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.hb::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.hb.ok { color: var(--ok); border-color: rgba(76, 195, 138, .45); background: var(--ok-soft); }
+.hb.ok::before { background: var(--ok); }
+.hb.bad { color: var(--bad); border-color: rgba(242, 113, 113, .5); background: var(--bad-soft); white-space: normal; overflow-wrap: anywhere; }
+.hb.bad::before { background: var(--bad); }
+.hb.slow { color: var(--warn); border-color: rgba(229, 171, 61, .5); background: var(--warn-soft); }
+.hb.slow::before { background: var(--warn); }
+.hb.wait { color: var(--info); border-color: rgba(124, 196, 232, .45); background: var(--info-soft); }
+.hb.wait::before { background: var(--info); }
+
+/* ---- panels ---- */
+.panel {
+  border: 1px solid var(--border); background: var(--surface);
+  border-radius: var(--radius); padding: 16px 18px; margin-top: 14px;
+  min-width: 0; max-width: 100%; overflow: hidden;
+}
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; min-width: 0; }
+.panel-head .sub { font-size: 12px; color: var(--faint); width: 100%; margin-top: -6px; }
+.panel.collections .panel-head h2 { color: var(--info); }
+.panel.websearch .panel-head h2 { color: var(--ok); }
+.prov { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
+.prov b { color: var(--text); font-weight: 600; }
+.prov-block { border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius); padding: 12px 14px; margin-top: 12px; }
+.prov-title { font-size: 13px; font-weight: 650; color: var(--info); margin-bottom: 8px; }
+.panel.websearch .prov-title { color: var(--ok); }
+
+/* ---- stats ---- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 2px 0 14px; }
+.stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
+.stat b { display: block; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.stat.warn b { color: var(--warn); }
+
+/* ---- buttons ---- */
+button {
+  font: inherit; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 6px 12px; cursor: pointer; margin: 1px;
+  transition: background .12s, border-color .12s, filter .12s;
+}
+button:hover { background: var(--surface-hover); border-color: var(--accent); }
+button:active { transform: translateY(1px); filter: brightness(1.2); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+button svg { width: 15px; height: 15px; flex: none; }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 650; }
+button.primary:hover { background: var(--accent); border-color: var(--accent); }
+button.danger { background: var(--bad-soft); border-color: rgba(242, 113, 113, .55); color: #ffb4b4; }
+button.danger:hover { background: rgba(242, 113, 113, .22); border-color: var(--bad); }
+button.icon { width: 34px; height: 34px; padding: 0; flex: none; }
+button.busy { cursor: progress; opacity: .8; }
+button.busy .spin {
+  display: inline-block; width: 11px; height: 11px; flex: none;
+  border: 2px solid var(--accent); border-top-color: transparent;
+  border-radius: 50%; animation: spin .6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- forms ---- */
+label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+input[type=text], input[type=number], input[type=password], textarea, select {
+  font: inherit; font-size: 14px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  padding: 7px 9px; min-width: 0; max-width: 100%;
+}
+input[type=text], input[type=password], textarea { width: 100%; }
+input[type=number] { width: 110px; }
+input:hover, select:hover, textarea:hover { border-color: var(--faint); }
+input:focus, select:focus, textarea:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none;
+}
+input[type=file] { font-size: 13px; color: var(--muted); }
+.row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: end; min-width: 0; max-width: 100%; }
+.row > span, .row > label { min-width: 0; max-width: 100%; }
+.group-title {
+  font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .07em; margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px 14px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field > label { margin: 0; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+.field > label.toggle { text-transform: none; letter-spacing: normal; font-weight: 400; }
+.field input[type=number], .field select, .field input[type=text] { width: 100%; }
+.field .hint { font-size: 11px; color: var(--faint); }
+.toggle {
+  display: inline-flex; align-items: center; gap: 9px; margin: 0;
+  font-size: 13px; color: var(--text); cursor: pointer; min-height: 34px;
+}
+input.switch {
+  appearance: none; -webkit-appearance: none; flex: none; margin: 0;
+  width: 38px; height: 22px; border-radius: 999px; position: relative; cursor: pointer;
+  background: var(--surface-hover); border: 1px solid var(--border-strong); transition: background .15s, border-color .15s;
+}
+input.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #aeb9c6; transition: transform .15s, background .15s;
+}
+input.switch:checked { background: var(--accent-strong); border-color: var(--accent); }
+input.switch:checked::after { transform: translateX(16px); background: #fff; }
+input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=checkbox]:not(.switch) { width: 16px; height: 16px; accent-color: var(--accent-strong); margin: 0; vertical-align: -3px; }
+
+/* ---- tables ---- */
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #333; vertical-align: top; }
+th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table-wrap { overflow-x: auto; }
 #tbl { table-layout: fixed; }
 #tbl th:nth-child(1) { width: 62px; }
@@ -31,97 +179,152 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #333; vert
 #tbl th:nth-child(7) { width: 200px; }
 #tbl th:nth-child(8) { width: 74px; }
 #ftbl { min-width: 560px; }
-tr.sel { background: #1e2a3a; }
-tr.orphan td:first-child { color: #e8a33d; }
-tr.disabled td:first-child { color: #666; text-decoration: line-through; }
-.badge { font-size: 11px; padding: 1px 7px; border-radius: 8px; border: 1px solid #555; }
-.b-fresh { color: #8d8; border-color: #484; }
-.b-stale { color: #e8a33d; border-color: #a80; }
-.b-new { color: #9cc; border-color: #488; }
-.b-unk { color: #999; }
-button { background: #245; color: #cde; border: 1px solid #468; border-radius: 4px; padding: 4px 10px; cursor: pointer; margin: 1px; }
-button.danger { background: #422; border-color: #a44; color: #faa; }
-button:disabled { opacity: .4; }
-button:active { transform: translateY(1px); filter: brightness(1.25); }
-button:focus-visible { outline: 2px solid #6af; outline-offset: 1px; }
-button.busy { cursor: progress; opacity: .75; }
-button.busy .spin { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid #6af; border-top-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; vertical-align: -1px; }
-@keyframes spin { to { transform: rotate(360deg); } }
-#toast { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: 360px; }
-#toast div { background: #1c2a1c; border: 1px solid #484; color: #cfc; padding: 8px 12px; border-radius: 6px; font-size: 13px; box-shadow: 0 2px 10px #0009; }
-#toast div.err { background: #2a1c1c; border-color: #a44; color: #fcc; }
-#detail { margin-top: 16px; border: 1px solid #444; border-radius: 6px; padding: 12px; display: none; }
-#detail h3 { font-size: 16px; margin: 0 0 8px; }
-label { display: block; font-size: 12px; color: #999; margin: 8px 0 2px; }
-input[type=text], input[type=number], textarea { background: #222; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 6px; min-width: 0; max-width: 100%; }
-input[type=text], textarea { width: 100%; box-sizing: border-box; }
-input[type=number] { width: 110px; }
-select { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; background: #222; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 6px; }
-.row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: end; min-width: 0; max-width: 100%; }
-.row > span, .row > label { min-width: 0; max-width: 100%; }
-.prov-block { border: 1px solid #2c333b; background: #101418; border-radius: 8px; padding: 8px 12px 10px; margin-top: 12px; }
-.prov-title { font-size: 13px; font-weight: 600; color: #9cc; }
-.prov-block .row { margin-top: 6px; }
-.panel.websearch { border-color: #3a5a3a; }
-.panel.websearch .panel-head h2 { color: #9c9; }
-#results div, #killed div, #preview-out div { border-left: 3px solid #468; margin: 8px 0; padding: 4px 8px; background: #181818; font-size: 13px; white-space: pre-wrap; }
-#killed div { border-color: #a80; }
-#audit { background: #000; color: #9d9; font: 12px monospace; padding: 8px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
-.prov { font-size: 13px; color: #888; }
-.prov b { color: #bbb; font-weight: normal; }
-/* sidebar */
-#side { flex: 0 0 270px; position: sticky; top: 16px; max-height: calc(100vh - 32px); background: #161616; border: 1px solid #333; border-radius: 8px; padding: 12px; overflow-y: auto; box-sizing: border-box; }
-#side h2 { margin-top: 0; }
-.job { border: 1px solid #444; border-radius: 5px; padding: 8px; margin-bottom: 8px; font-size: 12px; }
-.job .bar { height: 6px; background: #333; border-radius: 3px; margin: 6px 0; }
-.job .bar i { display: block; height: 100%; background: #6af; border-radius: 3px; }
-.job.done { border-color: #484; } .job.error { border-color: #a44; }
-.job small { color: #888; }
-#index-panel { border: 1px solid #468; border-radius: 6px; padding: 10px; margin-top: 10px; display: none; }
-.warn { color: #e8a33d; font-size: 12px; }
-/* panels */
-.panel { border: 1px solid #2c333b; background: #14181d; border-radius: 10px; padding: 14px 16px; margin-top: 14px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box; }
-.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
-.panel-head h2 { border: none; margin: 0; padding: 0; }
-.panel-head .spacer { flex: 1; }
-.panel.collections { border-color: #35506b; }
-.panel.collections .panel-head h2 { color: #9cc; }
-th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #8a949e; font-weight: 600; }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 650; }
 tbody tr { transition: background .08s; }
-tbody tr:hover { background: #1a2028; }
-tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
-.col-id { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #7fd6a6; background: #12211a; border: 1px solid #2c5137; border-radius: 5px; padding: 1px 6px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
-.cname { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
-.dim { color: #7c8791; }
-.num { text-align: right; font-variant-numeric: tabular-nums; color: #cfe; }
-.prov { overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
-.b-on { color: #8d8; border-color: #484; }
-.b-vec { color: #9cc; border-color: #488; }
-.b-off { color: #777; }
-.b-orphan { color: #e8a33d; border-color: #a80; }
-/* modal */
-.modal-back { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
+tbody tr:hover { background: var(--surface-2); }
+tr.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+tr.orphan td:first-child { color: var(--warn); }
+tr.disabled td:first-child { color: var(--faint); text-decoration: line-through; }
+.col-id {
+  font: 12px var(--mono); color: #7fe0ab; background: rgba(76, 195, 138, .12);
+  border: 1px solid rgba(76, 195, 138, .4); border-radius: 5px; padding: 1px 6px;
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block;
+}
+.cname { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
+
+/* ---- badges / pills ---- */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+  padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--muted);
+  background: var(--surface-2); white-space: nowrap;
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.b-fresh, .b-on { color: var(--ok); border-color: rgba(76, 195, 138, .45); background: var(--ok-soft); }
+.b-fresh::before, .b-on::before { background: var(--ok); }
+.b-stale, .b-orphan { color: var(--warn); border-color: rgba(229, 171, 61, .5); background: var(--warn-soft); }
+.b-stale::before, .b-orphan::before { background: var(--warn); }
+.b-new, .b-vec { color: var(--info); border-color: rgba(124, 196, 232, .45); background: var(--info-soft); }
+.b-new::before, .b-vec::before { background: var(--info); }
+.b-unk, .b-off { color: var(--faint); }
+
+/* ---- skeleton / empty ---- */
+.skel {
+  display: block; height: 14px; border-radius: 4px; margin: 7px 0;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-hover) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%; animation: shimmer 1.2s linear infinite;
+}
+@keyframes shimmer { to { background-position: -200% 0; } }
+.empty { text-align: center; color: var(--muted); padding: 30px 16px; font-size: 13px; }
+.empty svg { width: 34px; height: 34px; color: var(--faint); margin-bottom: 8px; }
+.empty .row { justify-content: center; }
+
+/* ---- detail drawer ---- */
+#detail-backdrop {
+  position: fixed; inset: 0; background: rgba(4, 6, 9, .6); backdrop-filter: blur(2px);
+  z-index: 70; opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+#detail-backdrop.open { opacity: 1; pointer-events: auto; }
+#detail {
+  position: fixed; top: 0; right: 0; height: 100dvh; width: min(760px, 100vw);
+  background: var(--bg); border-left: 1px solid var(--border-strong);
+  box-shadow: -18px 0 44px rgba(0, 0, 0, .5); z-index: 80; overflow-y: auto;
+  padding: 18px 20px 28px; transform: translateX(103%); visibility: hidden;
+  transition: transform .22s ease, visibility .22s;
+}
+#detail.open { transform: none; visibility: visible; }
+.drawer-head { display: flex; align-items: flex-start; gap: 10px; position: sticky; top: -18px; background: var(--bg); padding: 14px 0 10px; margin: -14px 0 4px; z-index: 2; border-bottom: 1px solid var(--border); }
+.drawer-head h3 { margin: 2px 0 0; overflow-wrap: anywhere; }
+.drawer-head .spacer { flex: 1; }
+#detail h2 { margin-top: 24px; }
+
+/* ---- recall results / cards ---- */
+.result-card {
+  border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  background: var(--surface-2); border-radius: var(--radius-sm);
+  margin: 10px 0; padding: 10px 12px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.result-card .r-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 6px; white-space: normal; }
+.result-card .rank { font-family: var(--mono); color: var(--faint); font-size: 12px; }
+.result-card .score { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+.scorebar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin: 6px 0 8px; }
+.scorebar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+#killed .killed-head { color: var(--warn); font-weight: 650; margin-top: 14px; }
+#killed div.killed-line { border-left: 3px solid var(--warn); margin: 8px 0; padding: 6px 10px; background: var(--surface-2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#preview-out div, #mc-out > div {
+  border-left: 3px solid var(--accent); margin: 8px 0; padding: 8px 10px;
+  background: var(--surface-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* ---- documents ---- */
+.doc-hit { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); margin: 10px 0; padding: 10px 12px; background: var(--surface-2); font-size: 13px; }
+.doc-hit .doc-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; }
+.doc-hit .doc-line { font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; }
+.doc-hit mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; padding: 0 1px; }
+.doc-hit .row { margin-top: 8px; }
+
+/* ---- sidebar jobs ---- */
+#side {
+  flex: 0 0 280px; position: sticky; top: 16px; max-height: calc(100vh - 32px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px; overflow-y: auto;
+}
+.job { border: 1px solid var(--border); border-left: 3px solid var(--faint); border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 8px; font-size: 12px; background: var(--surface-2); }
+.job .bar { height: 6px; background: var(--border); border-radius: 3px; margin: 7px 0; overflow: hidden; }
+.job .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+.job.done { border-left-color: var(--ok); }
+.job.done .bar i { background: var(--ok); }
+.job.error { border-left-color: var(--bad); }
+.job.error .bar i { background: var(--bad); }
+.job small { color: var(--muted); }
+#index-panel { border: 1px solid rgba(91, 156, 245, .5); background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-top: 14px; display: none; }
+.warn { color: var(--warn); font-size: 12px; }
+
+/* ---- audit ---- */
+#audit {
+  background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font: 12px/1.6 var(--mono); padding: 8px 6px;
+  max-height: 280px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.audit-line { padding: 1px 8px; border-left: 2px solid transparent; }
+.audit-line:hover { background: var(--surface-2); }
+.audit-line.err { border-left-color: var(--bad); background: var(--bad-soft); }
+.a-ok { color: var(--ok); font-weight: 700; }
+.a-err { color: var(--bad); font-weight: 700; }
+
+/* ---- toast ---- */
+#toast { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; z-index: 150; max-width: 380px; }
+#toast div {
+  background: var(--surface-2); border: 1px solid rgba(76, 195, 138, .55); border-left: 3px solid var(--ok);
+  color: var(--text); padding: 10px 13px; border-radius: var(--radius-sm); font-size: 13px;
+  box-shadow: var(--shadow); animation: toast-in .18s ease;
+}
+#toast div.err { border-color: rgba(242, 113, 113, .6); border-left-color: var(--bad); background: #2a1b1e; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---- modal / login ---- */
+.modal-back { position: fixed; inset: 0; background: rgba(4, 6, 9, .68); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
 .modal-back.hidden { display: none; }
-.modal { background: #1a1f26; border: 1px solid #444; border-radius: 10px; padding: 16px; max-width: 440px; width: 100%; box-shadow: 0 10px 40px #000b; box-sizing: border-box; }
+.modal { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 18px; max-width: 440px; width: 100%; box-shadow: var(--shadow); }
 .modal.wide { max-width: 1000px; }
-#dm-body { background: #000; color: #9d9; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px; max-height: 62vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 6px; }
-#dm-body div.hit { background: #3a3320; color: #ffe9a8; }
-/* documents panel */
-.doc-hit { border-left: 3px solid #468; margin: 10px 0; padding: 6px 10px; background: #181818; font-size: 13px; }
-.doc-hit .doc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-bottom: 4px; }
-.doc-hit .doc-line { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfe; white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 0; }
-.doc-hit .row { margin-top: 6px; }
-.modal h3 { margin: 0 0 8px; font-size: 16px; }
+.modal h3 { margin: 0 0 8px; }
 .modal #m-body { font-size: 14px; overflow-wrap: anywhere; }
-.modal .row { justify-content: flex-end; margin-top: 14px; }
-/* login overlay (one-api style gate) */
-#login-back { position: fixed; inset: 0; background: #0c0e11f2; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 200; }
+.modal .row { justify-content: flex-end; margin-top: 16px; }
+#dm-body { background: var(--bg); color: var(--muted); font: 12px/1.5 var(--mono); padding: 12px; max-height: 62vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 10px 0 0; }
+#dm-body div.hit { background: var(--warn-soft); color: #ffe9a8; border-left: 3px solid var(--warn); padding-left: 6px; }
+#login-back { position: fixed; inset: 0; background: rgba(6, 8, 11, .96); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 200; }
 #login-back.hidden { display: none; }
-#login-box { background: #1a1f26; border: 1px solid #444; border-radius: 10px; padding: 20px; max-width: 360px; width: 100%; box-sizing: border-box; }
+#login-box { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 22px; max-width: 360px; width: 100%; box-shadow: var(--shadow); }
 #login-box h3 { margin: 0 0 4px; font-size: 17px; }
-#login-box .sub { font-size: 12px; color: #888; margin-bottom: 10px; }
-#login-box input[type=text], #login-box input[type=password] { background: #222; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 8px; width: 100%; box-sizing: border-box; font-size: 16px; }
-#login-err { color: #f99; font-size: 13px; min-height: 18px; margin-top: 8px; }
+#login-box .sub { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+#login-err { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 8px; }
+
+/* ---- doc reader highlight inside hit lines ---- */
+mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
 
 /* --- mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
@@ -129,119 +332,132 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
   #side { flex: 0 0 auto; position: static; width: 100%; max-height: none; order: -1; }
 }
 @media (max-width: 640px) {
-  #layout { padding: 10px; gap: 12px; overflow-x: clip; }
-  #health { gap: 4px; }
+  #layout { padding: 10px; gap: 12px; }
   #health .hb { font-size: 11px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
-  .panel { padding: 10px; }
+  .panel { padding: 12px; }
   h1 { font-size: 18px; }
-  /* tables become cards: no more sideways dragging */
   #tbl, #ftbl { table-layout: auto; min-width: 0; }
   #tbl thead, #ftbl thead { display: none; }
-  #tbl tbody tr, #ftbl tbody tr { display: block; border: 1px solid #333; border-radius: 8px; margin: 0 0 10px; padding: 6px 10px; background: #14181d; min-width: 0; max-width: 100%; box-sizing: border-box; }
-  #tbl tbody tr.sel, #ftbl tbody tr.sel { box-shadow: inset 3px 0 0 #6af; }
-  #tbl td, #ftbl td { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border: none; padding: 4px 0; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
-  #tbl td::before, #ftbl td::before { content: attr(data-label); flex: 0 0 32%; min-width: 0; color: #8a949e; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-  #tbl td > :nth-child(2), #ftbl td > :nth-child(2) { flex: 1 1 auto; min-width: 0; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
+  #tbl tbody tr, #ftbl tbody tr { display: block; border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 0 0 10px; padding: 6px 10px; background: var(--surface); }
+  #tbl tbody tr.sel, #ftbl tbody tr.sel { box-shadow: inset 3px 0 0 var(--accent); }
+  #tbl td, #ftbl td { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border: none; padding: 4px 0; overflow-wrap: anywhere; }
+  #tbl td::before, #ftbl td::before { content: attr(data-label); flex: 0 0 32%; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding-top: 2px; }
+  #tbl td > :nth-child(2), #ftbl td > :nth-child(2) { flex: 1 1 auto; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
   #tbl td[data-label=""], #ftbl td[data-label=""] { justify-content: flex-start; padding-top: 8px; }
   #tbl td[data-label=""]::before, #ftbl td[data-label=""]::before { content: none; }
   .num { text-align: left; }
   .table-wrap { overflow-x: visible; }
-  /* form controls: 16px avoids iOS focus-zoom; stack rows for thumb reach */
   input, select, textarea, button { font-size: 16px; }
   button { min-height: 40px; padding: 8px 12px; }
+  button.icon { width: 40px; min-height: 40px; }
   .row { flex-direction: column; align-items: stretch; gap: 10px; }
   .row > span, .row > label { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .row input[type=number], .row input[type=text] { width: 100%; box-sizing: border-box; }
+  .row input[type=number], .row input[type=text] { width: 100%; }
+  .form-grid { grid-template-columns: 1fr 1fr; }
   #detail .row button, #index-panel .row button { width: 100%; }
   #toast { left: 12px; right: 12px; max-width: none; }
   #audit { font-size: 11px; }
+}
+@media (max-width: 420px) {
+  .form-grid { grid-template-columns: 1fr; }
 }
 </style>
 </head>
 <body>
 <div id="layout">
 <main id="main">
-<h1>RAG Console</h1><span id="ver" class="prov"></span>
-<button onclick="backup()" title="download collections.json">backup registry</button>
-<button id="logout-btn" onclick="logout()" style="display:none" title="log out this browser">logout</button>
-<div id="health" class="health"><span class="hb wait">not tested</span></div>
-<button onclick="withBusy(this, () => refreshHealth())" title="probe backends + one-api on demand (no automatic probing)">test</button>
+<header class="topbar">
+  <h1>RAG Console</h1><span id="ver"></span>
+  <span class="spacer"></span>
+  <button onclick="backup()" title="Download collections.json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Backup registry</span></button>
+  <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
+</header>
+<div class="health-row">
+  <div id="health"><span class="hb wait">not tested</span></div>
+  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Test</span></button>
+</div>
 
 <div class="panel">
-  <div class="panel-head"><h2>Retrieval &amp; Embedding Defaults</h2><span class="prov">served to every frontend · saved to settings.json (wins over config.yaml, which only seeds first run)</span></div>
+  <div class="panel-head">
+    <h2>Retrieval &amp; Embedding</h2>
+    <span class="spacer"></span>
+    <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
+    <span class="sub">Served to every frontend · settings.json wins over config.yaml (first-run seed only)</span>
+  </div>
   <div id="settings-panel">
-  <div class="row">
-    <span>backend <span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></span>
-    <span>default collection <select id="s-col-qdrant"></select></span>
+  <div class="group-title">Default scope</div>
+  <div class="form-grid">
+    <div class="field"><label>Backend</label><div><span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></div></div>
+    <div class="field"><label for="s-col-qdrant">Default collection</label><select id="s-col-qdrant"></select><span class="hint">Empty = search all enabled</span></div>
   </div>
-  <div class="row">
-    <span>top_k <input type="number" id="s-topk" min="1" max="100"></span>
-    <span>threshold <input type="number" id="s-thr" min="0" max="1" step="0.05"></span>
-    <label style="display:inline"><input type="checkbox" id="s-rerank"> rerank</label>
-    <span>recall <input type="number" id="s-recall" min="1" max="1000" title="vector over-fetch fed to the reranker"></span>
-    <span>query max <input type="number" id="s-qmax" min="0" title="truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"></span>
-    <span>doc max <input type="number" id="s-dmax" min="0" title="rerank document truncation (runes, 0 = unlimited)"></span>
-    <span>embed batch <input type="number" id="s-ebatch" min="0" max="128" title="texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."></span>
-    <label style="display:inline"><input type="checkbox" id="s-bm25"> BM25 hybrid</label>
-    <span>provider <select id="s-provider"><option value="">one-api (config)</option></select></span>
-    <button onclick="withBusy(this, () => saveSettings())">Save settings</button>
+  <div class="group-title">Ranking</div>
+  <div class="form-grid">
+    <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
+    <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
+    <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
+    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label></div>
+    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label></div>
   </div>
-  <div id="s-status" class="prov"></div>
+  <div class="group-title">Limits &amp; embedding</div>
+  <div class="form-grid">
+    <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+    <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+    <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
+    <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
+  </div>
+  <div id="s-status" class="prov" aria-live="polite"></div>
   </div>
 </div>
 
 <div class="panel websearch">
-  <div class="panel-head"><h2>Web Search</h2><span class="prov">web_search uses exactly the selected provider · every call is filed as one dated document</span></div>
-
-  <div class="row">
-    <span>provider <select id="s-wprovider"><option value="">(choose one)</option></select></span>
-    <span>results <input type="number" id="s-wcount" min="1" max="50" title="How many results web_search asks for. 0 = 10"></span>
-    <span>freshness <input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"></span>
-    <span>topic <select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></span>
-    <span>lang <input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" size="8" title="ISO 639-1 language bias. Empty = provider default"></span>
-    <label style="display:inline"><input type="checkbox" id="s-wstore"> store results</label>
-    <span>ingest <input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"></span>
-  </div>
-  <div class="row">
-    <span class="dim">No failover: web_search calls this provider only; an empty or unavailable selection is an error.</span>
+  <div class="panel-head">
+    <h2>Web Search</h2>
+    <span class="spacer"></span>
+    <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
+    <span class="sub">web_search calls only the selected provider · every call files one dated document</span>
   </div>
 
-  <div class="prov-block">
+  <div class="form-grid">
+    <div class="field"><label for="s-wprovider">Provider</label><select id="s-wprovider" onchange="updateProviderBlocks()"><option value="">(choose one)</option></select><span class="hint">No failover: only this provider is called</span></div>
+    <div class="field"><label for="s-wcount">Results</label><input type="number" id="s-wcount" min="1" max="50" title="How many results web_search asks for. 0 = 10"><span class="hint">0 = 10</span></div>
+    <div class="field"><label for="s-wfresh">Freshness (days)</label><input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"><span class="hint">0 = no limit</span></div>
+    <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
+    <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
+    <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
+    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label></div>
+  </div>
+
+  <div class="prov-block" hidden data-provider="deepseek">
     <div class="prov-title">DeepSeek</div>
-    <div class="row">
-      <span>max count <input type="number" id="s-ds-max" min="0" max="50" title="DeepSeek result cap (1-50). 0 = 50"></span>
+    <div class="form-grid">
+      <div class="field" style="max-width:240px"><label for="s-ds-max">Max count</label><input type="number" id="s-ds-max" min="0" max="50" title="DeepSeek result cap (1-50). 0 = 50"><span class="hint">0 = 50</span></div>
     </div>
   </div>
 
-  <div class="prov-block">
+  <div class="prov-block" hidden data-provider="tavily">
     <div class="prov-title">Tavily</div>
-    <div class="row">
-      <span>depth <select id="s-tv-depth"><option value="basic">basic (1 credit)</option><option value="advanced">advanced (2 credits)</option><option value="fast">fast</option></select></span>
-      <span>country <input type="text" id="s-tv-country" placeholder="MY" size="4" title="Only used with topic=general"></span>
+    <div class="form-grid">
+      <div class="field"><label for="s-tv-depth">Depth</label><select id="s-tv-depth"><option value="basic">basic (1 credit)</option><option value="advanced">advanced (2 credits)</option><option value="fast">fast</option></select></div>
+      <div class="field"><label for="s-tv-country">Country</label><input type="text" id="s-tv-country" placeholder="MY" title="Only used with topic=general"></div>
     </div>
   </div>
 
-  <div class="prov-block">
+  <div class="prov-block" hidden data-provider="firecrawl">
     <div class="prov-title">Firecrawl</div>
-    <div class="row">
-      <span>country <input type="text" id="s-fc-country" placeholder="MY" size="4" title="ISO 3166-1 alpha-2"></span>
-      <span>location <input type="text" id="s-fc-location" placeholder="Kuala Lumpur" size="12"></span>
+    <div class="form-grid">
+      <div class="field"><label for="s-fc-country">Country</label><input type="text" id="s-fc-country" placeholder="MY" title="ISO 3166-1 alpha-2"></div>
+      <div class="field"><label for="s-fc-location">Location</label><input type="text" id="s-fc-location" placeholder="Kuala Lumpur"></div>
     </div>
   </div>
 
-  <div class="prov-block">
+  <div class="prov-block" hidden data-provider="searxng">
     <div class="prov-title">SearXNG</div>
-    <div class="row">
-      <span>language <input type="text" id="s-sx-lang" placeholder="e.g. en" size="8" title="Empty = use the common lang above"></span>
-      <span>categories <input type="text" id="s-sx-cats" placeholder="general" size="12"></span>
-      <span>safesearch <select id="s-sx-safe"><option value="0">0 off</option><option value="1">1 moderate</option><option value="2">2 strict</option></select></span>
-      <span>engines <input type="text" id="s-sx-engines" placeholder="bing,brave (empty = all)" size="16"></span>
+    <div class="form-grid">
+      <div class="field"><label for="s-sx-lang">Language</label><input type="text" id="s-sx-lang" placeholder="e.g. en" title="Empty = use the common lang above"></div>
+      <div class="field"><label for="s-sx-cats">Categories</label><input type="text" id="s-sx-cats" placeholder="general"></div>
+      <div class="field"><label for="s-sx-safe">Safesearch</label><select id="s-sx-safe"><option value="0">0 off</option><option value="1">1 moderate</option><option value="2">2 strict</option></select></div>
+      <div class="field"><label for="s-sx-engines">Engines</label><input type="text" id="s-sx-engines" placeholder="bing,brave (empty = all)"></div>
     </div>
-  </div>
-
-  <div class="row">
-    <span class="dim">Only the selected provider's block is read; the others are kept for switching.</span>
-    <button onclick="withBusy(this, () => saveSettings())">Save settings</button>
   </div>
 </div>
 
@@ -250,49 +466,60 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
     <h2>Collections</h2>
     <span id="col-count" class="prov"></span>
     <span class="spacer"></span>
-    <button onclick="withBusy(this, () => newCollection())">＋ New</button>
-    <button onclick="withBusy(this, () => load())">refresh</button>
+    <button class="primary" onclick="withBusy(this, () => newCollection())"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>New collection</span></button>
+    <button onclick="withBusy(this, () => load())"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>Refresh</span></button>
   </div>
+  <div id="col-stats" class="stats"></div>
   <div class="table-wrap"><table id="tbl"><thead><tr><th>ID</th><th>Collection</th><th>Chunks</th><th>Backend</th><th>Status</th><th>Consumers</th><th>Provenance</th><th></th></tr></thead><tbody></tbody></table></div>
 </div>
 
-<div id="detail">
-  <h3 id="d-name"></h3>
-  <div id="d-flags" class="prov"></div>
-  <label>Display name</label><input type="text" id="f-display">
-  <label>Description</label><textarea id="f-desc" rows="2"></textarea>
-  <label>Tags (comma separated)</label><input type="text" id="f-tags">
-  <label>Consumers (comma separated)</label><input type="text" id="f-consumers">
-  <label><input type="checkbox" id="f-enabled"> enabled (global search skips disabled)</label>
-  <label>Backend <span class="dim">(fixed — set at vectorize time)</span></label>
+<div id="detail-backdrop" onclick="closeDetail()"></div>
+<div id="detail" role="dialog" aria-label="Collection detail">
+  <div class="drawer-head">
+    <div>
+      <h3 id="d-name"></h3>
+      <div id="d-flags" class="prov"></div>
+    </div>
+    <span class="spacer"></span>
+    <button class="icon" onclick="closeDetail()" title="Close" aria-label="Close detail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <label for="f-display">Display name</label><input type="text" id="f-display">
+  <label for="f-desc">Description</label><textarea id="f-desc" rows="2"></textarea>
+  <label for="f-tags">Tags (comma separated)</label><input type="text" id="f-tags">
+  <label for="f-consumers">Consumers (comma separated)</label><input type="text" id="f-consumers">
+  <div class="row">
+    <label class="toggle"><input type="checkbox" class="switch" id="f-enabled"> Enabled <span class="dim">(global search skips disabled)</span></label>
+  </div>
+  <label>Backend <span class="dim">(fixed — vectra only)</span></label>
   <div id="f-backend-ro">—</div>
   <div class="row">
-    <button onclick="withBusy(this, () => saveMeta())">Save</button>
+    <button class="primary" onclick="withBusy(this, () => saveMeta())">Save</button>
     <button onclick="withBusy(this, () => backfill())">Backfill payload</button>
+    <span class="spacer"></span>
     <button class="danger" onclick="withBusy(this, () => delCol())">Delete collection</button>
   </div>
   <h2>Recall test</h2>
   <div class="row">
-    <input type="text" id="q" placeholder="query…" style="flex:1;min-width:200px">
+    <input type="text" id="q" placeholder="query…" aria-label="Recall query" style="flex:1;min-width:200px">
     <span>top_k <input type="number" id="q-topk" value="10" min="1" max="50"></span>
     <span>threshold <input type="number" id="q-thr" value="0" min="0" max="1" step="0.05"></span>
-    <label style="display:inline"><input type="checkbox" id="q-rerank" checked> rerank</label>
-    <button onclick="withBusy(this, () => testRecall())">Search</button>
+    <label class="toggle"><input type="checkbox" class="switch" id="q-rerank" checked> Rerank</label>
+    <button class="primary" onclick="withBusy(this, () => testRecall())">Search</button>
   </div>
   <div id="results"></div>
   <div id="killed"></div>
   <h2>Memory cards</h2>
-  <div class="prov">search above, then manage exact cards by ID (checksum cards survive reordering; chunk # is display only).</div>
+  <div class="prov">Search above, then manage exact cards by ID (checksum cards survive reordering; chunk # is display only).</div>
   <div class="row">
     <input type="text" id="mc-id" placeholder="chunk ID or content SHA…" style="flex:1;min-width:200px">
     <button onclick="withBusy(this, () => mcGet())">Get card</button>
     <button class="danger" onclick="withBusy(this, () => mcDelete())">Delete card</button>
   </div>
   <div id="mc-out"></div>
-  <label>Replacement text</label><textarea id="mc-new" rows="3" placeholder="revised memory text…"></textarea>
+  <label for="mc-new">Replacement text</label><textarea id="mc-new" rows="3" placeholder="revised memory text…"></textarea>
   <div class="row">
     <input type="text" id="mc-tags" placeholder="tags, e.g. 生活/健康/作息,DSPD" style="flex:1;min-width:200px">
-    <label style="display:inline"><input type="checkbox" id="mc-dry"> dry-run</label>
+    <label class="toggle"><input type="checkbox" class="switch" id="mc-dry"> Dry-run</label>
     <button onclick="withBusy(this, () => mcUpdate())">Update card (atomic)</button>
   </div>
   <h2>Health (deep)</h2>
@@ -309,9 +536,9 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
 <div class="panel">
   <div class="panel-head">
     <h2>Documents</h2>
-    <span class="prov" id="doc-dir">raw corpus — filed by machine, never curated by hand</span>
     <span class="spacer"></span>
-    <button onclick="withBusy(this, () => loadDocs())">refresh</button>
+    <button onclick="withBusy(this, () => loadDocs())">Refresh</button>
+    <span class="sub" id="doc-dir">raw corpus — filed by machine, never curated by hand</span>
   </div>
   <div class="row">
     <input type="text" id="doc-q" placeholder="search the raw documents… (literal by default)" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')docSearch()">
@@ -320,7 +547,7 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
     <label style="display:inline" title="whole word"><input type="checkbox" id="doc-word" onchange="docSearch()"> whole word</label>
     <select id="doc-channel" onchange="docSearch()"><option value="">all channels</option></select>
     <select id="doc-range" onchange="docSearch()"><option value="">any date</option><option value="1">today</option><option value="7">last 7 days</option><option value="30">last 30 days</option></select>
-    <button onclick="withBusy(this, () => docSearch())">Search</button>
+    <button class="primary" onclick="withBusy(this, () => docSearch())">Search</button>
   </div>
   <div id="doc-status" class="prov"></div>
   <div id="doc-results"></div>
@@ -354,20 +581,20 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
   <div id="ip-warn" class="warn"></div>
   <div class="row">
     <button onclick="withBusy(this, () => preview())">Preview chunks (zero token)</button>
-    <button onclick="withBusy(this, () => submitIndex())">Vectorize → job</button>
+    <button class="primary" onclick="withBusy(this, () => submitIndex())">Vectorize → job</button>
   </div>
   <div id="preview-out"></div>
 </div>
 
 <div class="panel">
-  <div class="panel-head"><h2>Audit log</h2><span class="spacer"></span><button onclick="withBusy(this, () => loadAudit())">refresh</button></div>
+  <div class="panel-head"><h2>Audit log</h2><span class="spacer"></span><button onclick="withBusy(this, () => loadAudit())">Refresh</button></div>
   <pre id="audit"></pre>
 </div>
 </main>
 
 <aside id="side">
-  <h2 style="display:flex;align-items:center;gap:8px">Jobs <span class="spacer" style="flex:1"></span> <button onclick="withBusy(this, () => clearJobs())" title="remove finished jobs">clear</button></h2>
-  <div id="jobs"><small style="color:#666">no jobs yet</small></div>
+  <h2 style="display:flex;align-items:center;gap:8px">Jobs <span class="spacer" style="flex:1"></span> <button onclick="withBusy(this, () => clearJobs())" title="Remove finished jobs">Clear</button></h2>
+  <div id="jobs"><div class="empty" style="padding:16px 6px">No jobs yet</div></div>
 </aside>
 </div>
 <div id="modal" class="modal-back hidden">
@@ -395,16 +622,16 @@ tr.sel { background: #1e2a3a; box-shadow: inset 3px 0 0 #6af; }
     </div>
   </div>
 </div>
-<div id="toast"></div>
+<div id="toast" aria-live="polite"></div>
 <div id="login-back" class="hidden">
   <div id="login-box">
-    <h3>RAG Console 登录</h3>
-    <div class="sub" id="login-sub">请输入管理员账号密码</div>
-    <label>Username</label><input type="text" id="login-user" autocomplete="username">
-    <label>Password</label><input type="password" id="login-pass" autocomplete="current-password">
-    <label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input type="checkbox" id="login-remember" checked> 记住我（30天免登录）</label>
+    <h3>RAG Console login</h3>
+    <div class="sub" id="login-sub">Enter the admin credentials</div>
+    <label for="login-user">Username</label><input type="text" id="login-user" autocomplete="username">
+    <label for="login-pass">Password</label><input type="password" id="login-pass" autocomplete="current-password">
+    <label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input type="checkbox" id="login-remember" checked> Remember me (30 days)</label>
     <div id="login-err"></div>
-    <div class="row" style="justify-content:flex-end"><button id="login-go" onclick="doLogin()">Login</button></div>
+    <div class="row" style="justify-content:flex-end"><button id="login-go" class="primary" onclick="doLogin()">Login</button></div>
   </div>
 </div>
 <script>
@@ -467,7 +694,7 @@ const api = (m, url, body, raw, timeoutMs) => {
   const timer = setTimeout(() => ctrl.abort(), budget);
   return fetch(url, opt).then(async r => {
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401) { tokClear(); showLogin('登录已过期，请重新登录'); const e = new Error('unauthorized'); e.status = 401; throw e; }
+    if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); const e = new Error('unauthorized'); e.status = 401; throw e; }
     if (!r.ok && r.status !== 202) throw new Error(j.error || r.status);
     return j;
   }).catch(e => {
@@ -478,6 +705,7 @@ const api = (m, url, body, raw, timeoutMs) => {
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[m]));
 const csv = s => s.split(',').map(x => x.trim()).filter(Boolean);
 const fmtUptime = s => s >= 86400 ? Math.floor(s / 86400) + 'd' + Math.floor(s % 86400 / 3600) + 'h' : s >= 3600 ? Math.floor(s / 3600) + 'h' + Math.floor(s % 3600 / 60) + 'm' : s >= 60 ? Math.floor(s / 60) + 'm' : s + 's';
+const fmtNum = n => Number(n || 0).toLocaleString('en-US');
 
 /* ---- feedback: busy buttons + toast + modal ---- */
 function toast(msg, kind) {
@@ -528,7 +756,7 @@ function modal(options) {
     document.getElementById('m-err').textContent = '';
     const ok = document.getElementById('m-ok'), cancel = document.getElementById('m-cancel');
     ok.textContent = o.okLabel || 'OK';
-    ok.className = o.danger ? 'danger' : '';
+    ok.className = o.danger ? 'danger' : 'primary';
     back.classList.remove('hidden');
     const close = val => { back.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(val); };
     ok.onclick = () => {
@@ -588,7 +816,7 @@ async function load() {
 function renderCollectionsLoading() {
   const tb = document.querySelector('#tbl tbody');
   if (tb.childElementCount) return; // keep existing rows while refreshing
-  tb.innerHTML = '<tr><td colspan="8" class="dim">loading collections…</td></tr>';
+  tb.innerHTML = '<tr><td colspan="8" aria-busy="true"><span class="skel" style="width:92%"></span><span class="skel" style="width:78%"></span><span class="skel" style="width:85%"></span><span class="skel" style="width:60%"></span></td></tr>';
 }
 async function refreshCollections() {
   const tb = document.querySelector('#tbl tbody');
@@ -599,6 +827,22 @@ async function refreshCollections() {
   document.getElementById('col-list').innerHTML = cols.map(c => '<option value="' + esc(c.name) + '">').join('');
   tb.innerHTML = '';
   document.getElementById('col-count').textContent = cols.length + ' total · ' + cols.filter(c => c.exists).length + ' present';
+  const presentCols = cols.filter(c => c.exists);
+  const totalChunks = presentCols.reduce((a, c) => a + (c.chunk_count || 0), 0);
+  const enabledCols = presentCols.filter(c => c.enabled).length;
+  const orphanCols = cols.length - presentCols.length;
+  const statsEl = document.getElementById('col-stats');
+  if (statsEl) {
+    statsEl.innerHTML =
+      '<div class="stat"><b>' + fmtNum(cols.length) + '</b><span>Collections</span></div>' +
+      '<div class="stat"><b>' + fmtNum(totalChunks) + '</b><span>Chunks</span></div>' +
+      '<div class="stat"><b>' + fmtNum(enabledCols) + '</b><span>Enabled</span></div>' +
+      '<div class="stat' + (orphanCols ? ' warn' : '') + '"><b>' + fmtNum(orphanCols) + '</b><span>Orphan</span></div>';
+  }
+  if (!cols.length) {
+    tb.innerHTML = '<tr><td colspan="8"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><br>No collections yet.<div class="row"><button class="primary" onclick="withBusy(this, () => newCollection())">New collection</button></div></div></td></tr>';
+    return;
+  }
   for (const c of cols) {
     const tr = document.createElement('tr');
     if (cur === c.name) tr.className = 'sel';
@@ -613,7 +857,7 @@ async function refreshCollections() {
     tr.innerHTML =
       '<td data-label="ID"><span class="col-id">#' + (c.id != null ? c.id : '—') + '</span></td>' +
       '<td data-label="Collection"><span class="cname">' + esc(c.name) + '</span>' + (c.display_name ? '<br><small class="dim">' + esc(c.display_name) + '</small>' : '') + '</td>' +
-      '<td data-label="Chunks" class="num">' + (c.exists ? c.chunk_count : '—') + '</td>' +
+      '<td data-label="Chunks" class="num">' + (c.exists ? fmtNum(c.chunk_count) : '—') + '</td>' +
       '<td data-label="Backend"><span class="badge ' + (c.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(c.backend || '?') + '</span></td>' +
       '<td data-label="Status">' + status + '</td>' +
       '<td data-label="Consumers">' + esc((c.consumers || []).join(', ')) + '</td>' +
@@ -621,7 +865,7 @@ async function refreshCollections() {
     const td = document.createElement('td');
     td.setAttribute('data-label', '');
     const b = document.createElement('button');
-    b.textContent = 'manage';
+    b.textContent = 'Manage';
     b.onclick = () => withBusy(b, () => select(c.name));
     td.appendChild(b);
     tr.appendChild(td);
@@ -639,13 +883,21 @@ async function newCollection() {
     await select(name);
   } catch (e) { toast('create failed: ' + e.message, 'err'); }
 }
+function openDetail() {
+  document.getElementById('detail').classList.add('open');
+  document.getElementById('detail-backdrop').classList.add('open');
+}
+function closeDetail() {
+  document.getElementById('detail').classList.remove('open');
+  document.getElementById('detail-backdrop').classList.remove('open');
+}
 async function select(name) {
   cur = name;
   const c = await api('GET', '/api/collections/' + encodeURIComponent(name));
-  document.getElementById('detail').style.display = 'block';
+  openDetail();
   document.getElementById('d-name').textContent = c.name;
   document.getElementById('d-flags').innerHTML =
-    (c.exists ? '<b>' + c.chunk_count + '</b> chunks' : '<b>ORPHAN</b> (no vectors)') +
+    (c.exists ? '<b>' + fmtNum(c.chunk_count) + '</b> chunks' : '<b>ORPHAN</b> (no vectors)') +
     ' | chunk <b>' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + '</b>' +
     ' | model <b>' + esc(c.embed_model || '?') + '</b>' + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
     ' | sha <b>' + esc((c.source_sha256 || '?').slice(0, 16)) + '</b>' +
@@ -689,7 +941,7 @@ async function delCol() {
   try {
     await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/delete', {confirm: true});
     cur = null;
-    document.getElementById('detail').style.display = 'none';
+    closeDetail();
     load();
   } catch (e) { toast('delete failed: ' + e.message, 'err'); }
 }
@@ -704,24 +956,31 @@ async function testRecall() {
       threshold: +document.getElementById('q-thr').value || 0,
       rerank: document.getElementById('q-rerank').checked
     }, false, 60000);
-    box.innerHTML = r.results.length ? '' : 'no results';
+    box.innerHTML = r.results.length ? '' : '<div class="empty">No results</div>';
+    let rank = 0;
     for (const x of r.results) {
+      rank++;
       const d = document.createElement('div');
-      const head = '[' + Number(x.score).toFixed(3) + ']'
-        + (x.id ? ' <span class="col-id">' + esc(x.id) + '</span>' : '')
-        + (x.hash ? ' <span class="dim">' + esc(x.hash) + '</span>' : '')
-        + (x.source ? ' ' + esc(x.source) + (x.chunk_index ? '#' + x.chunk_index : '') : '')
-        + (x.tags && x.tags.length ? ' <span class="badge">' + esc(x.tags.join(', ')) + '</span>' : '');
-      d.innerHTML = head + '<br>' + esc(x.text || '')
+      d.className = 'result-card';
+      const pct = Math.max(0, Math.min(100, Math.round((Number(x.score) || 0) * 100)));
+      const head = '<div class="r-head"><span class="rank">#' + rank + '</span><span class="score">' + Number(x.score).toFixed(3) + '</span>'
+        + (x.id ? '<span class="col-id">' + esc(x.id) + '</span>' : '')
+        + (x.hash ? '<span class="dim">' + esc(x.hash) + '</span>' : '')
+        + (x.source ? '<span class="dim">' + esc(x.source) + (x.chunk_index ? '#' + x.chunk_index : '') + '</span>' : '')
+        + (x.tags && x.tags.length ? '<span class="badge">' + esc(x.tags.join(', ')) + '</span>' : '')
+        + '</div><div class="scorebar"><i style="width:' + pct + '%"></i></div>';
+      d.innerHTML = head + esc(x.text || '')
         + (x.id ? ' <button data-id="' + esc(x.id) + '" onclick="mcFill(this.dataset.id)">use</button>' : '');
       box.appendChild(d);
     }
     if (r.killed && r.killed.length) {
       const h = document.createElement('div');
-      h.innerHTML = '<b style="color:#e8a33d">' + r.killed.length + ' killed by threshold:</b>';
+      h.className = 'killed-head';
+      h.textContent = r.killed.length + ' killed by threshold:';
       kb.appendChild(h);
       for (const x of r.killed) {
         const d = document.createElement('div');
+        d.className = 'killed-line';
         d.textContent = '[' + Number(x.score).toFixed(3) + '] ' + x.text;
         kb.appendChild(d);
       }
@@ -801,7 +1060,7 @@ async function tagTree() {
 function backup() {
   const t = tokGet();
   fetch('/api/registry/backup', {headers: t ? {'Authorization': 'Bearer ' + t} : {}}).then(async r => {
-    if (r.status === 401) { tokClear(); showLogin('登录已过期，请重新登录'); return; }
+    if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
     if (!r.ok) throw new Error(r.status);
     const blob = await r.blob();
     const a = document.createElement('a');
@@ -829,6 +1088,10 @@ function ensureOption(id, value) {
   o.value = value;
   o.textContent = value + ' (unlisted)';
   sel.appendChild(o);
+}
+function updateProviderBlocks() {
+  const v = document.getElementById('s-wprovider').value;
+  document.querySelectorAll('.prov-block[data-provider]').forEach(b => { b.hidden = b.dataset.provider !== v; });
 }
 async function loadSettings() {
   const st = document.getElementById('s-status');
@@ -866,6 +1129,7 @@ async function loadSettings() {
   document.getElementById('s-sx-cats').value = s.searxng_categories ?? 'general';
   document.getElementById('s-sx-safe').value = String(s.searxng_safesearch ?? 0);
   document.getElementById('s-sx-engines').value = (s.searxng_engines || []).join(',');
+  updateProviderBlocks();
   st.textContent = '';
 }
 async function saveSettings() {
@@ -907,11 +1171,11 @@ async function saveSettings() {
     // configurable while qdrant is down).
     if (res && Array.isArray(res.warnings) && res.warnings.length) {
       st.textContent = 'saved with warnings: ' + res.warnings.join('; ');
-      st.style.color = '#b8860b';
+      st.style.color = 'var(--warn)';
     } else {
       st.textContent = 'saved ' + new Date().toLocaleTimeString();
     }
-  } catch (e) { st.textContent = 'save failed: ' + e.message; st.style.color = '#c00'; }
+  } catch (e) { st.textContent = 'save failed: ' + e.message; st.style.color = 'var(--bad)'; }
 }
 
 /* ---- documents vault ---- */
@@ -1009,10 +1273,10 @@ async function loadDocs() {
   tb.innerHTML = '';
   for (const d of j.documents) {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td data-label="Document">' + esc(d.title || d.path) + '<br><small style="color:#666">' + esc(d.path) + '</small></td>' +
+    tr.innerHTML = '<td data-label="Document">' + esc(d.title || d.path) + '<br><small class="dim">' + esc(d.path) + '</small></td>' +
       '<td data-label="Filed">' + esc((d.fetched_at || '').slice(0, 19).replace('T', ' ')) + '</td>' +
       '<td data-label="Channel">' + esc(d.channel + '/' + d.category) +
-      (d.collection ? '<br><small style="color:#666">→ ' + esc(d.collection) + '</small>' : '') + '</td>';
+      (d.collection ? '<br><small class="dim">→ ' + esc(d.collection) + '</small>' : '') + '</td>';
     const td = document.createElement('td');
     td.setAttribute('data-label', '');
     const bo = document.createElement('button'); bo.textContent = 'open';
@@ -1039,8 +1303,8 @@ async function toggleHistory(path, tr) {
   try {
     const items = await api('GET', '/api/files/history?path=' + encodeURIComponent(path));
     if (!items.length) { td.innerHTML = '<small class="dim">no index history yet</small>'; return; }
-    td.innerHTML = items.map(en => '<div class="prov">' + esc(en.ts.replace('T', ' ').slice(0, 19)) + ' · <b>' + esc(en.op) + '</b>' + (en.collection ? ' → ' + esc(en.collection) : '') + (en.backend ? ' [' + esc(en.backend) + ']' : '') + (en.embed_provider ? ' · ' + esc(en.embed_provider) + '/' + esc(en.embed_model || '?') : '') + (en.chunks ? ' · ' + en.chunks + ' chunks' : '') + (en.ok ? '' : ' · <span style="color:#c00">' + esc(en.error || 'failed') + '</span>') + '</div>').join('');
-  } catch (e) { td.innerHTML = '<small style="color:#c00">' + esc(e.message) + '</small>'; }
+    td.innerHTML = items.map(en => '<div class="prov">' + esc(en.ts.replace('T', ' ').slice(0, 19)) + ' · <b>' + esc(en.op) + '</b>' + (en.collection ? ' → ' + esc(en.collection) : '') + (en.backend ? ' [' + esc(en.backend) + ']' : '') + (en.embed_provider ? ' · ' + esc(en.embed_provider) + '/' + esc(en.embed_model || '?') : '') + (en.chunks ? ' · ' + en.chunks + ' chunks' : '') + (en.ok ? '' : ' · <span style="color:var(--bad)">' + esc(en.error || 'failed') + '</span>') + '</div>').join('');
+  } catch (e) { td.innerHTML = '<small style="color:var(--bad)">' + esc(e.message) + '</small>'; }
 }
 async function upload() {
   const inp = document.getElementById('up-file');
@@ -1130,7 +1394,7 @@ async function loadJobs() {
   let jobs = [];
   try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
   const box = document.getElementById('jobs');
-  if (!jobs.length) { box.innerHTML = '<small style="color:#666">no jobs yet</small>'; return; }
+  if (!jobs.length) { box.innerHTML = '<div class="empty" style="padding:16px 6px">No jobs yet</div>'; return; }
   box.innerHTML = '';
   for (const j of jobs.slice(0, 15)) {
     const d = document.createElement('div');
@@ -1160,7 +1424,11 @@ async function loadAudit() {
   try {
     const j = await api('GET', '/api/audit?lines=80', undefined, false, 5000);
     const el = document.getElementById('audit');
-    el.textContent = j.log;
+    el.innerHTML = (j.log || '').split('\n').map(ln => {
+      const isErr = /\berror\b/i.test(ln);
+      const h = esc(ln).replace(/\bok\b/g, '<span class="a-ok">ok</span>').replace(/\berror\b/gi, '<span class="a-err">error</span>');
+      return '<div class="audit-line' + (isErr ? ' err' : '') + '">' + (h || ' ') + '</div>';
+    }).join('');
     el.scrollTop = el.scrollHeight;
   } catch (e) { document.getElementById('audit').textContent = 'audit unavailable: ' + e.message; }
 }
@@ -1183,6 +1451,12 @@ async function boot() {
 }
 document.getElementById('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 document.getElementById('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!document.getElementById('modal').classList.contains('hidden')) return;
+  if (!document.getElementById('doc-modal').classList.contains('hidden')) return;
+  closeDetail();
+});
 
 boot();
 setInterval(() => { if (!document.hidden && document.getElementById('login-back').classList.contains('hidden')) loadJobs(); }, 5000);
