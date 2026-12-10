@@ -6,9 +6,12 @@ An independent Retrieval-Augmented Generation engine exposed via the Model Conte
 
 RAG shouldn't be locked inside a single chat frontend. Your "memory" should be a shared service that any agent can access. This project decouples RAG from SillyTavern and exposes it as a standard MCP toolset, backed by:
 
-- **Pluggable vector storage**: Qdrant for full deployments, or a local
-  file-based Vectra-compatible store for lightweight/portable setups
-- **one-api** for high-availability embedding and reranking (6-device fan-out)
+- **Local vector storage**: a single file-based, Vectra-compatible store
+  (`Vectra/`). This is a vectra-only server — there is no second backend;
+  legacy `qdrant` settings are accepted and normalized to vectra (see
+  [Vector storage](#vector-storage-vectra-only))
+- **one-api** for embedding and reranking (any OpenAI-compatible endpoint
+  works; a same-host one-api is the usual deployment)
 - **MCP Streamable HTTP** for universal client compatibility
 
 ## Architecture
@@ -22,14 +25,14 @@ RAG shouldn't be locked inside a single chat frontend. Your "memory" should be a
                    ▼
 ┌─────────────────────────────────────────────┐
 │  rag-mcp-server  (Go, :8199)               │
-│  Tools: recall, store, delete, list,        │
-│         search_document, read_document      │
+│  16 tools: search_memory, store_memory,     │
+│  get/update/delete, documents, web_search…  │
 └──────┬──────────────────────┬───────────────┘
        │                      │
   ┌────▼──────────────┐  ┌────▼─────────────────┐
   │ VectorStore       │  │ one-api (:3000)      │
-  │ Qdrant :6333  or  │  │ /v1/embeddings       │
-  │ Vectra/ (files)   │  │ /v1/rerank (fan-out) │
+  │ Vectra/ (files)   │  │ /v1/embeddings       │
+  │                   │  │ /v1/rerank (fan-out) │
   └───────────────────┘  └──────────────────────┘
        ▲
        │  the same raw text, searchable by literal string
@@ -85,16 +88,12 @@ documents:
     - match: "^github\\.com"
       category: code
 
-# Vector backend: "qdrant" (default) or "vectra" (local files).
-# A collection can override the default via its registry `backend` field.
+# Vector storage is vectra-only (local files). The backend key is kept for
+# compatibility: "qdrant" is accepted and normalized to "vectra".
 storage:
-  backend: "qdrant"
+  backend: "vectra"
   vectra_dir: "Vectra"
   # memory_dir: "docs/memory"   # store_memory raw text (default <docs_dir>/memory)
-
-qdrant:
-  host: "localhost"
-  port: 6333
 
 oneapi:
   base_url: "http://192.168.100.20:3000"
@@ -112,53 +111,54 @@ rerank:
 
 ### Runtime settings (`settings.json`)
 
-`config.yaml` covers infrastructure (bind addresses, Qdrant/one-api endpoints,
+`config.yaml` covers infrastructure (bind addresses, one-api endpoints,
 chunking). A separate `settings.json` holds **runtime search defaults** that all
 frontends share and that take effect immediately, without a restart:
 
-- `active_backend` — which backend's default collection the omitted-`collection_id`
-  scope uses (`qdrant`|`vectra`; empty = follow `storage.backend`). Search/default
-  scope only — it never changes where new named collections are created
-- `default_collection_qdrant` — qdrant scope for calls that omit `collection_id`
-  (empty = search all enabled collections)
-- `default_collection_vectra` — vectra scope; also the failover target when qdrant
-  is unreachable
-- `failover_enabled` — fall back to the vectra default on a qdrant outage
+- `default_collection_vectra` — default scope for calls that omit
+  `collection_id` (empty = search all enabled collections). A legacy
+  `default_collection_qdrant` value is honoured when this is empty, and a
+  pre-existing single `default_collection` key is migrated to it on load
+- `active_backend` / `failover_enabled` — legacy keys kept for compatibility;
+  the server is vectra-only, so `active_backend` always normalizes to
+  `vectra` and there is no failover (no second backend exists to fail to)
 - `default_top_k`, `default_threshold`
 - `rerank_enabled`, `rerank_recall` (vector over-fetch before reranking)
+- `bm25_enabled`, `fusion_method` (`rrf`|`weighted`) — the keyword leg fused
+  with the vector hits before reranking
+- `embed_batch_size` (texts per embedding POST from index jobs; follows the
+  CPU batch cap regardless on the fallback path), `embed_providers` +
+  `active_embed_provider` (named embedding endpoints; switching affects only
+  new writes — existing collections keep their recorded provenance)
 - `query_max_chars` (query truncation before embedding **and** reranking;
   runes, head kept, `0` = unlimited), `doc_max_chars` (rerank document
   truncation, runes)
+- the `default_search_*` web-search defaults and per-provider options
+  (see [Web search](#web-search))
 
 Edit these from the dashboard's **Retrieval &amp; Embedding Defaults** panel; `config.yaml` only
-seeds the initial values. A default collection that does not exist in its own
-backend is rejected loudly, so a typo can never silently widen searches into a
-global scan. A pre-existing single `default_collection` key is migrated to
-`default_collection_qdrant` on load.
+seeds the initial values. Note that `config.yaml` is a template: deployments
+tune it (e.g. `vector_dim` must match what the embedding model actually
+returns, and the one-api timeouts are sized to the local relay). A default
+collection that does not exist is rejected loudly at search/write time, so a
+typo can never silently widen searches into a global scan.
 
-## Storage Backends
+## Vector storage (Vectra-only)
 
-`storage.backend` selects the global default; a collection can override it with
-its registry `backend` field. Both backends share one `VectorStore` interface,
-so search/index/delete behave identically.
+The server is **vectra-only**: every collection lives in the local file store
+under `vectra_dir/` (the Vectra/SillyTavern on-disk shape). There is no second
+backend and no failover.
 
-**Choosing a backend happens at vectorize time.** The Data Bank's
-`Vectorize → job` panel has a `database` selector (server default / `qdrant` /
-`vectra`); the choice is written into the collection's registry entry as a
-**fixed** property. The dashboard's manage panel shows it read-only, and
-`set_collection_meta` refuses to switch a collection that already holds vectors
-(that would strand its chunks in the old store). To move a collection, re-index
-it into the other backend. Creating a same-name collection in the other backend
-is rejected too, so a name never silently lives in two stores at once.
+**Backend handling is fixed at `vectra`.** `storage.backend` and a collection's
+registry `backend` field are accepted for compatibility — any value (including
+legacy `qdrant`) is normalized to `vectra` on read and write. The dashboard
+shows the backend as a read-only badge, there is no database selector at
+vectorize time, and `set_collection_meta`'s `backend` parameter is a
+compatibility no-op. Vectors never move between stores automatically; to
+rebuild a collection, re-index it in place.
 
-The global `active_backend` setting is unrelated: it only picks which default
-collection an omitted-`collection_id` search/write uses, and never decides where
-a new named collection is created.
-
-| Backend | Storage | Best for |
-|---------|---------|----------|
-| `qdrant` | Qdrant REST (`:6333`) | large corpora, shared deployments |
-| `vectra` | Local JSON files under `vectra_dir/` | lightweight/portable, no server |
+The `active_backend` runtime setting is likewise historical: it always
+normalizes to `vectra` and does not influence where collections are created.
 
 The file backend mirrors the Vectra / SillyTavern on-disk shape:
 
@@ -173,41 +173,35 @@ Source keys mirror the `docs/` tree, so `docs/chat_history/Leer.md` becomes
 land atomically (temp + rename). It is only ever written inside our own
 `Vectra/` root; SillyTavern's `data/.../vectors` is never touched.
 
-`store_memory` now persists the raw text under `<memory_dir>/<YYYY-MM-DD>/`
-before indexing, in **both** backends, so memory writes have an on-disk source
-document (browsable in the data bank) instead of living only in the vector
-store.
+`store_memory` persists the raw text before indexing — filed in the documents
+vault and appended to the daily agent journal — so memory writes have an
+on-disk source document (browsable in the data bank) instead of living only in
+the vector store.
 
-### Failover (qdrant → vectra)
+### Legacy backend values
 
-For setups where Qdrant runs on a machine that is not always on, the default
-scope can fall back to a local vectra collection:
-
-- Calls that omit `collection_id` use `active_backend`'s default collection.
-  If that is qdrant and it is unreachable (connection refused/timeout/5xx) and
-  `failover_enabled` is set, the `default_collection_vectra` is searched/written
-  instead. Results are tagged with their `[backend]`.
-- An explicit `collection_id` whose backend is down falls back to a **same-name**
-  collection on the other backend when one exists; otherwise it errors loudly.
-  A disabled backend is never retried into a global scan.
-- Unreachable backends are remembered for ~15s so a dead qdrant does not cost a
-  timeout on every call. Logical errors (missing collection, bad request) never
-  trigger failover.
-- There is no automatic reconciliation: memories written to the vectra fallback
-  during an outage stay there. The raw source files are under `docs/memory/`, so
-  they can be re-indexed into qdrant later.
+Older deployments may still carry `qdrant` in `storage.backend`,
+`settings.json` (`active_backend`, `default_collection_qdrant`,
+`failover_enabled`) or a collection's registry entry. All of it is read,
+normalized to `vectra`, and rewritten that way on the next save — no manual
+migration is needed, and no Qdrant server is ever contacted. An explicit
+`collection_id` that does not exist fails loudly (with a "did you mean" hint);
+it never silently falls back to another store or widens into a global scan.
 
 ## MCP Tools
 
 | Tool | Description |
 |------|-------------|
-| `search_memory` | Semantic search. Omitted `collection_id` uses the active backend's default, with automatic vectra fallback when qdrant is down; optional `top_k`/`threshold` override the server defaults. Disabled collections are always skipped. For exact strings (URLs, IDs, error codes, version numbers, names) use `search_document` instead — embedding similarity fuzzes over those |
-| `store_memory` | Vectorize and store text for later recall (the write counterpart of `search_memory`). The raw text is filed in the documents vault as well, then indexed. Omitted `collection_id` uses the active backend's default with qdrant→vectra failover; errors loudly if there is none |
+| `search_memory` | Semantic search (vector + BM25 keyword leg fused via RRF, then reranked when enabled). Omitted `collection_id` uses the configured default collection, or all enabled collections when none is set; `collection_ids` searches several in one call (merged, globally reranked; a collection that fails is skipped and logged). Optional `top_k`/`threshold` override the server defaults. Disabled collections are always skipped. For exact strings (URLs, IDs, error codes, version numbers, names) use `search_document` instead — embedding similarity fuzzes over those |
+| `store_memory` | Vectorize and store text for later recall (the write counterpart of `search_memory`). The raw text is filed in the documents vault and appended to the daily agent journal, then indexed. Omitted `collection_id` uses the configured default collection; errors loudly if there is none |
 | `delete_memory` | Delete by filter or collection |
 | `list_collections` | List all collections with chunk counts |
 | `collection_info` | Live stats + registry metadata, one or all |
-| `set_collection_meta` | Display name, tags, consumers, enabled flag, backend (backend refused once the collection holds vectors) |
+| `set_collection_meta` | Display name, tags, consumers, enabled flag (the `backend` parameter is accepted for compatibility and always normalized to `vectra`) |
 | `delete_collection` | Drop whole collection, requires `confirm:true` |
+| `get_chunk` | Fetch one memory card by chunk ID or content SHA without embedding (zero token cost). The precise re-read after `search_memory`, before `update_memory`/`delete_memory` |
+| `update_memory` | Atomically revise memory cards: delete by ids/filter, then store replacement text with hierarchical tags and supersedes links. `dry_run=true` reports only |
+| `tag_tree` | Aggregate hierarchical tag usage for a collection (tag → chunk count), to pick prefix filters |
 | `health_check` | Verify all components are healthy and report the active backend |
 | `search_document` | Search the raw documents of the vault for an exact string. Returns the document's title, URL and dates next to every hit. Literal by default, `mode:"regex"` for a regular expression; `channel`/`category`/`since`/`until` narrow the search |
 | `read_document` | Read one document out of the vault (optionally a line range) |
@@ -301,10 +295,11 @@ search_memory(query)→  recall what was searched before, with its dates
   job; a server that silently drops material makes the knowledge base
   impossible to reason about. One page lives per canonical URL, so
   re-searching the same article replaces it instead of piling up. Turning
-  `store` off searches without filing anything. Lowering `ingest` or
-  `max chars` does NOT save search-API credits — the provider has already
-  fetched (and billed for) the full pages by the time the results come back;
-  it only shortens the embedding work and throws material away.
+  `store` off searches without filing anything. Lowering `ingest` does NOT
+  save search-API credits — the provider has already fetched (and billed
+  for) the full pages by the time the results come back; it only shortens
+  the embedding work and throws material away. (There is no per-page
+  content cap: everything the provider returned is filed at full length.)
 - **The selected provider is the only provider called.** The four providers
   are independent modules: `deepseek` (search + full text in one request,
   with publication date and a source-authority tier), `tavily` (page-level
@@ -362,7 +357,7 @@ search:
 
 These values only seed `settings.json` on first run. After that the
 dashboard is authoritative: changing the provider, count, freshness, topic,
-language, store/ingest, max chars or any per-provider option takes effect on
+language, store/ingest or any per-provider option takes effect on
 the next `web_search`, without a restart.
 
 ### Self-hosting SearXNG
@@ -409,8 +404,9 @@ cookie-scoped and do **not** affect API calls — an engine has to be enabled in
 
 Admin UI + JSON API on `:8198` (defaults to `0.0.0.0` so every LAN device can
 reach it; there is no TLS — restrict the bind or firewall it on untrusted
-networks). Includes a **Retrieval &amp; Embedding Defaults** panel (active backend, per-backend
-default collections, failover toggle, top_k, threshold, rerank/recall, truncation
+networks, and note the login gate below is **off by default**). Includes a
+**Retrieval &amp; Embedding Defaults** panel (default collection, top_k, threshold,
+rerank/recall, BM25/fusion, embedding providers and batch size, truncation
 limits) shared live by every frontend, plus a separate **Web Search** panel —
 provider, results, freshness, topic, language, store/ingest and one block per
 per-provider options (DeepSeek max count, Tavily depth/country, Firecrawl
@@ -444,8 +440,9 @@ instead of reading the whole file, so a large log never stalls the dashboard.
   so the dashboard stays usable when the corpus has millions of files
 - Upload a file: it is filed into the vault by machine (dated, categorized,
   named after its content hash)
-- **Vectorize** any document into a collection with an explicit `database`
-  (qdrant/vectra), per-job `chunk_size`/`overlap_percent` (defaults 500/30),
+- **Vectorize** any document into a collection (storage is vectra-only; the
+  dashboard shows a read-only `vectra` badge), per-job
+  `chunk_size`/`overlap_percent`/`strategy` (defaults 500/30/window),
   append or rebuild, plus a zero-token chunk preview
 - Background jobs (max 2 concurrent, search never blocked) with sidebar progress
   and a **clear** button for finished jobs
@@ -464,6 +461,8 @@ rag-mcp-server index-prune <collection>        # drop empty sources
 rag-mcp-server index-import <path>             # make a copied store live again
 rag-mcp-server verify-deep <collection>        # structure + text coverage + vector drift
 rag-mcp-server docs-verify                     # vault against its ledger
+rag-mcp-server docs-prune [-apply]             # drop ledger rows whose file is gone
+rag-mcp-server docs-repair                     # re-point collections at moved documents
 rag-mcp-server docs-migrate [-apply]           # move legacy raw files into the vault
 rag-mcp-server docs-search -query <text>       # the same search the dashboard uses
 ```
@@ -491,25 +490,51 @@ curl -X POST http://192.168.100.20:3000/api/mcp_servers \
   }'
 ```
 
+> **Security note:** `/mcp` has no authentication of its own (the admin login
+> gate only protects `:8198`), and the default bind is `0.0.0.0` — anyone on
+> the LAN who can reach `:8199` can call every tool, including destructive
+> ones (`delete_collection`, `update_memory`). Keep it on a trusted network,
+> bind to loopback behind a reverse proxy, or firewall the port.
+
 ## Chunking Parameters
 
-Matches Vector-Storage-5053 behavior exactly:
+Chunking is pluggable (`chunking.strategy` in config, per-job override in the
+dashboard's Vectorize panel). Sizes are in **runes**:
 
-- **Chunk size**: 500 chars (configurable)
-- **Overlap**: 30%, trimmed to sentence boundaries
-- **Delimiters**: `\n\n` → `\n` → ` ` → `""` (recursive fallback)
-- **Rerank recall**: 30 candidates fetched,精排后取 top N
+- **Default strategy `window`**: deterministic sliding window — every chunk
+  is `chunk_size` runes (except possibly the last) and consecutive chunks
+  share `overlap` runes verbatim. Defaults: 500 runes, 30% overlap. Token
+  budget: none (an earlier token-budget experiment was reverted).
+- **Other strategies**: `adaptive` (natural boundaries, packed to size),
+  `paragraph`, `section`, `sentence`, `dialogue`. Overlap is only honoured
+  by `window` — the other strategies ignore it, and the dashboard preview
+  shows the effective split before you spend embedding tokens.
+- **Rerank recall**: 30 candidates fetched,精排后取 top N (`rerank_recall`
+  in settings)
+
+The on-disk index shape is Vectra/SillyTavern-compatible; the chunk
+*splitting* is this server's own and does not claim ST parity. Changing
+chunk size/overlap/strategy changes chunk identities, so rebuild (purge +
+re-index) rather than append when you change them.
 
 ## Deployment
 
 ```bash
-# Build for target
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o rag-mcp-server .
+# Build for target (GOAMD64=v1 keeps the binary runnable on older CPUs;
+# some distro Go toolchains default to a higher microarchitecture level
+# and refuse to run on older hosts — check with `go version -m`).
+CGO_ENABLED=0 GOAMD64=v1 go build -trimpath -ldflags "-s -w" -o rag-mcp-server .
 
 # Deploy to m64
 scp rag-mcp-server m64:~/app/rag-mcp-server/
 ssh m64 "sudo systemctl restart rag-mcp-server"
 ```
+
+The deployment runs under a systemd unit (`/etc/systemd/system/rag-mcp-server.service`)
+with `Restart=always`, secrets in `/etc/rag-mcp-server.env` (`EnvironmentFile`),
+and the working directory at the app dir. `config.yaml` in the repo is a
+template — the deployed `config.yaml` / `settings.json` on the host are
+authoritative for that machine.
 
 ## License
 
