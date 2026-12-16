@@ -175,6 +175,35 @@ async function loadInfo() {
   } catch (e) { document.getElementById('ver').textContent = ''; }
 }
 
+/* ---- section nav ---- */
+// Highlights whichever section the sticky bar is sitting over. Computed from
+// geometry rather than an IntersectionObserver: the sections are different
+// heights and several are tall enough to span the whole viewport, where an
+// observer's "most visible" answer flips around unpredictably.
+function initSectionNav() {
+  const nav = document.querySelector('.secnav');
+  if (!nav) return;
+  const links = [...nav.querySelectorAll('a')];
+  const targets = links.map(a => document.getElementById(a.hash.slice(1))).filter(Boolean);
+  if (!targets.length) return;
+  let pending = false;
+  const update = () => {
+    pending = false;
+    // A section is active when the strip just under the nav falls inside it.
+    // Deliberately not "the last section whose heading passed the line": on a
+    // short page a section can never reach the top, and forcing the last one
+    // active then highlights something the reader is not looking at.
+    const line = nav.getBoundingClientRect().bottom + 8;
+    let active = targets[0];
+    for (const t of targets) if (t.getBoundingClientRect().top <= line) active = t;
+    for (const a of links) a.classList.toggle('active', a.hash === '#' + active.id);
+  };
+  const queue = () => { if (!pending) { pending = true; requestAnimationFrame(update); } };
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', queue);
+  update();
+}
+
 /* ---- collections ---- */
 async function load() {
   renderCollectionsLoading();
@@ -497,42 +526,47 @@ async function loadSettings() {
   document.getElementById('s-sx-safe').value = String(s.searxng_safesearch ?? 0);
   document.getElementById('s-sx-engines').value = (s.searxng_engines || []).join(',');
   updateProviderBlocks();
+  snapshotSettings();
   st.textContent = '';
+}
+function settingsPayload() {
+  const g = id => document.getElementById(id);
+  return {
+    active_backend: 'vectra',
+    default_collection_vectra: g('s-col-qdrant').value,
+    default_top_k: +g('s-topk').value || 10,
+    default_threshold: +g('s-thr').value,
+    rerank_enabled: g('s-rerank').checked,
+    rerank_recall: +g('s-recall').value || 30,
+    query_max_chars: +g('s-qmax').value || 0,
+    doc_max_chars: +g('s-dmax').value || 0,
+    embed_batch_size: +g('s-ebatch').value || 0,
+    bm25_enabled: g('s-bm25').checked,
+    active_embed_provider: g('s-provider').value,
+    default_search_provider: g('s-wprovider').value,
+    default_search_count: +g('s-wcount').value || 0,
+    default_search_freshness_days: +g('s-wfresh').value || 0,
+    default_search_topic: g('s-wtopic').value,
+    default_search_lang: g('s-wlang').value.trim(),
+    default_search_store: g('s-wstore').checked,
+    default_search_ingest: +g('s-wingest').value || 0,
+    deepseek_max_count: +g('s-ds-max').value || 0,
+    tavily_search_depth: g('s-tv-depth').value,
+    tavily_country: g('s-tv-country').value.trim(),
+    firecrawl_country: g('s-fc-country').value.trim(),
+    firecrawl_location: g('s-fc-location').value.trim(),
+    searxng_language: g('s-sx-lang').value.trim(),
+    searxng_categories: g('s-sx-cats').value.trim(),
+    searxng_safesearch: +g('s-sx-safe').value,
+    searxng_engines: g('s-sx-engines').value.split(',').map(v => v.trim()).filter(Boolean)
+  };
 }
 async function saveSettings() {
   const st = document.getElementById('s-status');
   st.textContent = 'saving…';
   st.style.color = '';
   try {
-    const res = await api('POST', '/api/settings', {
-      active_backend: 'vectra',
-      default_collection_vectra: document.getElementById('s-col-qdrant').value,
-      default_top_k: +document.getElementById('s-topk').value || 10,
-      default_threshold: +document.getElementById('s-thr').value,
-      rerank_enabled: document.getElementById('s-rerank').checked,
-      rerank_recall: +document.getElementById('s-recall').value || 30,
-      query_max_chars: +document.getElementById('s-qmax').value || 0,
-      doc_max_chars: +document.getElementById('s-dmax').value || 0,
-      embed_batch_size: +document.getElementById('s-ebatch').value || 0,
-      bm25_enabled: document.getElementById('s-bm25').checked,
-      active_embed_provider: document.getElementById('s-provider').value,
-      default_search_provider: document.getElementById('s-wprovider').value,
-      default_search_count: +document.getElementById('s-wcount').value || 0,
-      default_search_freshness_days: +document.getElementById('s-wfresh').value || 0,
-      default_search_topic: document.getElementById('s-wtopic').value,
-      default_search_lang: document.getElementById('s-wlang').value.trim(),
-      default_search_store: document.getElementById('s-wstore').checked,
-      default_search_ingest: +document.getElementById('s-wingest').value || 0,
-      deepseek_max_count: +document.getElementById('s-ds-max').value || 0,
-      tavily_search_depth: document.getElementById('s-tv-depth').value,
-      tavily_country: document.getElementById('s-tv-country').value.trim(),
-      firecrawl_country: document.getElementById('s-fc-country').value.trim(),
-      firecrawl_location: document.getElementById('s-fc-location').value.trim(),
-      searxng_language: document.getElementById('s-sx-lang').value.trim(),
-      searxng_categories: document.getElementById('s-sx-cats').value.trim(),
-      searxng_safesearch: +document.getElementById('s-sx-safe').value,
-      searxng_engines: document.getElementById('s-sx-engines').value.split(',').map(v => v.trim()).filter(Boolean)
-    });
+    const res = await api('POST', '/api/settings', settingsPayload());
     // Saved regardless of backend reachability; a backend that was offline
     // shows up as an advisory warning, not a failed save (failover must stay
     // configurable while qdrant is down).
@@ -540,7 +574,8 @@ async function saveSettings() {
     // #s-status sits inside the Retrieval panel, so on its own it says nothing
     // when the button that was pressed lives in Web Search. Toast too: it is
     // the only feedback that is visible from wherever the save was clicked.
-    if (res && Array.isArray(res.warnings) && res.warnings.length) {
+    const warned = res && Array.isArray(res.warnings) && res.warnings.length;
+    if (warned) {
       const msg = 'Saved with warnings: ' + res.warnings.join('; ');
       st.textContent = msg;
       st.style.color = 'var(--warn)';
@@ -549,12 +584,72 @@ async function saveSettings() {
       st.textContent = 'saved ' + new Date().toLocaleTimeString();
       toast('Settings saved');
     }
+    // The server now holds what the form holds, warnings or not.
+    snapshotSettings();
   } catch (e) {
     st.textContent = 'save failed: ' + e.message;
     st.style.color = 'var(--bad)';
     toast('Save failed: ' + e.message, 'err');
   }
 }
+
+/* ---- unsaved settings ---- */
+// The snapshot is the payload, not the form, so "changed" can only ever mean
+// "the save would send something different". Discard reloads from the server
+// rather than replaying the snapshot: the server is the source of truth, and
+// loadSettings() also repopulates the collection and provider pickers.
+let settingsSnapshot = null;
+
+function snapshotSettings() {
+  settingsSnapshot = JSON.stringify(settingsPayload());
+  // Every caller re-snapshots after the form is made to match the server, and
+  // none of those are input events, so the bar has to be redrawn here rather
+  // than by each caller.
+  updateSaveBar();
+}
+
+function settingsDiff() {
+  if (!settingsSnapshot) return [];
+  const now = JSON.parse(settingsSnapshot);
+  const cur = settingsPayload();
+  return Object.keys(cur).filter(k => JSON.stringify(cur[k]) !== JSON.stringify(now[k]));
+}
+
+function updateSaveBar() {
+  const bar = document.getElementById('savebar');
+  const changed = settingsDiff();
+  if (!changed.length) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  // Names, not just a count: with two panels feeding one payload it is not
+  // obvious which field you actually touched.
+  const shown = changed.slice(0, 3).map(k => '<code>' + esc(k) + '</code>').join(', ');
+  const rest = changed.length > 3 ? ' +' + (changed.length - 3) + ' more' : '';
+  document.getElementById('savebar-msg').innerHTML =
+    '<b>' + changed.length + '</b> unsaved ' + (changed.length === 1 ? 'change' : 'changes') + ': ' + shown + rest;
+}
+
+function discardSettings() {
+  if (!settingsDiff().length) return;
+  modal({ title: 'Discard changes?', body: 'The saved values will be reloaded from the server. Edits you have not saved are lost.', okLabel: 'Discard' })
+    .then(ok => { if (ok) loadSettings(); });
+}
+
+// One listener for the whole form: the settings fields live in two panels and
+// a third of them are inside conditionally shown provider blocks.
+let saveBarPending = false;
+document.addEventListener('input', e => { if (e.target.closest('#sec-retrieval, #sec-websearch')) queueSaveBar(); });
+document.addEventListener('change', e => { if (e.target.closest('#sec-retrieval, #sec-websearch')) queueSaveBar(); });
+function queueSaveBar() {
+  if (saveBarPending) return;
+  saveBarPending = true;
+  requestAnimationFrame(() => { saveBarPending = false; updateSaveBar(); });
+}
+
+addEventListener('beforeunload', e => {
+  if (!settingsDiff().length) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
 
 /* ---- documents vault ---- */
 let docState = { channels: {}, dir: '' };
@@ -935,7 +1030,7 @@ async function loadAudit() {
 
 let booted = false;
 async function boot() {
-  if (booted) { loadInfo(); load().then(loadSettings); loadDocs(); loadJobs(); loadAudit(); return; }
+  if (booted) { loadInfo(); initSectionNav(); load().then(loadSettings); loadDocs(); loadJobs(); loadAudit(); return; }
   booted = true;
   // Auth gate: /api/me is public; if the server has auth enabled and this
   // browser holds no valid token, park on the login overlay instead of
@@ -946,6 +1041,7 @@ async function boot() {
     if (me.auth_enabled && me.ok) hideLogin();
   } catch (e) { if (e.status === 401) { showLogin(); return; } }
   loadInfo();
+  initSectionNav();
   load().then(loadSettings);
   loadDocs(); loadJobs(); loadAudit();
 }

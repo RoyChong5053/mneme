@@ -13,20 +13,23 @@
 <header class="topbar">
   <h1>RAG Console</h1><span id="ver"></span>
   <span class="spacer"></span>
+  <div id="health"></div>
+  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
   <button onclick="backup()" title="Download collections.json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Backup registry</span></button>
   <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
 </header>
-<div class="health-row">
-  <div id="health"></div>
-  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
-</div>
 
-<div class="panel">
+<nav class="secnav" aria-label="Sections">
+  <a href="#sec-retrieval">Retrieval</a>
+  <a href="#sec-websearch">Web search</a>
+  <a href="#sec-collections">Collections</a>
+  <a href="#sec-documents">Documents</a>
+</nav>
+
+<div class="panel" id="sec-retrieval">
   <div class="panel-head">
     <h2>Retrieval &amp; Embedding</h2>
-    <span class="spacer"></span>
-    <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
-    <span class="sub">Served to every frontend · settings.json wins over config.yaml (first-run seed only)</span>
+    <span class="sub">Defaults used by every frontend <button class="help" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></span>
   </div>
   <div id="settings-panel">
   <div class="group-title">Default scope</div>
@@ -55,12 +58,10 @@
   </div>
 </div>
 
-<div class="panel websearch">
+<div class="panel websearch" id="sec-websearch">
   <div class="panel-head">
     <h2>Web Search</h2>
-    <span class="spacer"></span>
-    <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
-    <span class="sub">web_search calls only the selected provider · every call files one dated document</span>
+    <span class="sub">Only the selected provider is called, and every search files one dated document <button class="help" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></span>
   </div>
 
   <div class="form-grid">
@@ -109,7 +110,7 @@
   </div>
 </div>
 
-<div class="panel collections">
+<div class="panel collections" id="sec-collections">
   <div class="panel-head">
     <h2>Collections</h2>
     <span id="col-count" class="prov"></span>
@@ -181,7 +182,7 @@
   <div id="tag-out"></div>
 </div>
 
-<div class="panel">
+<div class="panel" id="sec-documents">
   <div class="panel-head">
     <h2>Documents</h2>
     <span class="spacer"></span>
@@ -202,7 +203,7 @@
   <div class="row">
     <input type="file" id="up-file">
     <button onclick="withBusy(this, () => upload())">File into the vault</button>
-    <span class="prov">documents land in &lt;date&gt;/&lt;channel&gt;/&lt;category&gt;/ and are named after their content</span>
+    <span class="prov">Named after their content <button class="help" title="Files land in &lt;date&gt;/&lt;channel&gt;/&lt;category&gt;/ and are named after a hash of their content, so the same text filed twice is stored once.">?</button></span>
   </div>
   <div class="table-wrap"><table id="ftbl"><thead><tr><th>Document</th><th>Filed</th><th>Channel</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
 </div>
@@ -234,6 +235,12 @@
   <div id="preview-out"></div>
 </div>
 
+<div id="savebar" class="hidden" role="status">
+  <span id="savebar-msg"></span>
+  <span class="spacer"></span>
+  <button onclick="discardSettings()" title="Reload the saved values from the server">Discard</button>
+  <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
+</div>
 </main>
 
 <aside id="side">

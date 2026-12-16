@@ -47,8 +47,7 @@ a { color: var(--accent); }
 /* ---- top bar + health ---- */
 .topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .topbar #ver { font-size: 12px; font-family: var(--mono); color: var(--faint); }
-.health-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 4px; min-width: 0; }
-#health { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+#health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; justify-content: flex-end; }
 .hb {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; padding: 3px 10px; border-radius: 999px;
@@ -65,6 +64,47 @@ a { color: var(--accent); }
 .hb.slow::before { background: var(--warn); }
 .hb.wait { color: var(--info); border-color: rgba(124, 196, 232, .45); background: var(--info-soft); }
 .hb.wait::before { background: var(--info); }
+
+/* ---- section nav ---- */
+/* Anchors, not tabs: every section stays in the document, the nav only jumps
+   and reports where you are. Sticky so a long scroll never loses the way
+   back. */
+.secnav {
+  position: sticky; top: 0; z-index: 60; display: flex; gap: 4px;
+  margin: 12px 0 0; padding: 6px 0; overflow-x: auto; scrollbar-width: none;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.secnav::-webkit-scrollbar { display: none; }
+.secnav a {
+  flex: none; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
+  font-size: 13px; color: var(--muted); text-decoration: none;
+  border: 1px solid transparent; transition: color .12s, background .12s;
+}
+.secnav a:hover { color: var(--text); background: var(--surface-2); }
+.secnav a.active { color: var(--accent); background: var(--accent-soft); border-color: rgba(91, 156, 245, .4); }
+/* Anchors have to clear the sticky bar, not land underneath it. */
+.panel { scroll-margin-top: 52px; }
+
+/* ---- save bar ---- */
+/* One control for the whole settings form. /api/settings takes a patch of the
+   entire object, so two per-panel buttons were never saving two things. */
+#savebar {
+  position: sticky; bottom: 0; z-index: 55; display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 10px 14px; background: var(--surface);
+  border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#savebar.hidden { display: none; }
+#savebar-msg { font-size: 13px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+#savebar-msg b { color: var(--accent); font-variant-numeric: tabular-nums; }
+#savebar-msg code { font: 12px var(--mono); color: var(--muted); }
+
+/* ---- inline help ---- */
+button.help {
+  width: 16px; height: 16px; padding: 0; margin: 0 0 0 4px; border-radius: 50%;
+  font-size: 10px; font-weight: 700; line-height: 1; color: var(--muted);
+  background: var(--surface-2); border-color: var(--border-strong); vertical-align: 1px;
+}
+button.help:hover { color: var(--text); border-color: var(--accent); }
 
 /* ---- panels ---- */
 .panel {
@@ -368,8 +408,10 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 /* ---- doc reader highlight inside hit lines ---- */
 mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; }
 
+html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  html { scroll-behavior: auto; }
 }
 
 /* --- mobile ------------------------------------------------------------ */
