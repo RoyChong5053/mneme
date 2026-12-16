@@ -70,11 +70,20 @@ a { color: var(--accent); }
 .mono { font-family: var(--mono); }
 .spacer { flex: 1; }
 
-/* ---- top bar + health ---- */
-/* The brand and version live in the left nav; the top bar carries only the
-   health chips and the global actions. */
-.topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; justify-content: flex-end; }
+/* ---- console header + health ---- */
+/* The product name and what this console is for sit at the top of the page,
+   not in the nav: the first thing you read is what the UI does. */
+.console-head {
+  display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap;
+  padding: 4px 2px 0; margin-bottom: 4px;
+}
+.console-id { min-width: 0; flex: 1 1 420px; }
+.console-id h1 { font-size: 24px; letter-spacing: -.02em; }
+.console-desc { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; max-width: 78ch; }
+.console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 4px; }
+#ver { font-size: 11px; font-family: var(--mono); color: var(--faint); overflow-wrap: anywhere; }
+#health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-top: 12px; }
+#health:empty { display: none; }
 .hb {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; padding: 3px 10px; border-radius: 999px;
@@ -99,18 +108,15 @@ a { color: var(--accent); }
    reads from any page without a permanent sidebar. */
 #nav {
   flex: 0 0 208px; position: sticky; top: 20px;
-  max-height: calc(100vh - 40px); overflow-y: auto;
-  display: flex; flex-direction: column; gap: 16px;
+  height: calc(100vh - 40px); overflow: hidden;
+  display: flex; flex-direction: column; gap: 12px;
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 16px 12px; min-width: 0;
+  border-radius: var(--radius); padding: 14px 12px; min-width: 0;
 }
-.nav-brand { padding: 2px 8px 0; }
-.nav-brand h1 { font-size: 17px; }
-#ver {
-  display: block; font-size: 11px; font-family: var(--mono); color: var(--faint);
-  margin-top: 3px; overflow-wrap: anywhere;
-}
-.nav-items { display: flex; flex-direction: column; gap: 3px; }
+.nav-items { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; }
+/* Settings is a destination, not a daily workspace: pin it to the bottom. */
+.nav-bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+.nav-bottom .nav-item { flex-direction: row; }
 .nav-item {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 10px; border-radius: var(--radius-sm);
@@ -163,8 +169,22 @@ button.help:hover { color: var(--text); border-color: var(--accent); }
 .panel-title { min-width: 0; }
 .panel-title .sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; max-width: 760px; }
 .panel-title .sub .help { vertical-align: -2px; }
-/* Settings pages are forms: a readable measure beats full-width fields. */
-#page-retrieval .panel, #page-websearch .panel { max-width: 1080px; }
+/* Settings is a form: a readable measure beats full-width fields. */
+#page-settings .panel { max-width: 1080px; }
+.pane-head { margin: 2px 0 16px; }
+.pane-head h3 { margin: 0; font-size: 15.5px; }
+.pane-head .sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; max-width: 760px; }
+.pane-head .sub .help { vertical-align: -2px; }
+.maintenance-grid { display: grid; gap: 14px; }
+.maint-card {
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); padding: 16px 18px;
+}
+.maint-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.maint-head > div { flex: 1 1 280px; min-width: 0; }
+.maint-head b { font-size: 13.5px; }
+.maint-head .sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.maint-head button { flex: none; }
 /* Panel titles stay the default text colour. Hue is reserved for state
    (ok/warn/bad/info); painting a title green made it read as "healthy" and
    collided with the same colour on success badges and finished jobs. */
@@ -551,19 +571,17 @@ html { scroll-behavior: smooth; }
 /* --- mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
   #layout { flex-direction: column; }
-  /* The nav column becomes a top strip: brand pinned left, page items in a
-     horizontally scrollable row. Pages stack as normal — with the right rail
-     gone there is nothing left to push below the fold. */
+  /* The nav column becomes a top strip: page items in a horizontally
+     scrollable row, Settings pinned at the right end. Pages stack as normal —
+     with the right rail gone there is nothing left to push below the fold. */
   #nav {
-    position: static; flex: none; width: 100%; max-height: none;
-    flex-direction: row; align-items: center; gap: 10px;
+    position: static; flex: none; width: 100%; height: auto; max-height: none;
+    flex-direction: row; align-items: center; gap: 8px;
     padding: 8px 10px; overflow: hidden;
   }
-  .nav-brand { flex: none; padding: 0 2px; }
-  .nav-brand h1 { font-size: 15px; white-space: nowrap; }
-  #ver { display: none; }
-  .nav-items { flex-direction: row; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav-items { flex: 1 1 auto; flex-direction: row; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .nav-items::-webkit-scrollbar { display: none; }
+  .nav-bottom { flex: none; margin-top: 0; padding-top: 0; padding-left: 8px; border-top: none; border-left: 1px solid var(--border); }
   .nav-item { flex: none; white-space: nowrap; }
   .nav-badge { margin-left: 6px; }
 }
@@ -572,6 +590,11 @@ html { scroll-behavior: smooth; }
   #health .hb { font-size: 11px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
   .panel { padding: 12px; }
   h1 { font-size: 18px; }
+  .console-id h1 { font-size: 21px; }
+  .console-desc { font-size: 13px; }
+  #ver { display: none; }
+  .maint-card { padding: 12px; }
+  .maint-head button { width: 100%; }
   #tbl, #ftbl { table-layout: auto; min-width: 0; }
   #tbl thead, #ftbl thead { display: none; }
   #tbl tbody tr, #ftbl tbody tr { display: block; border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 0 0 10px; padding: 6px 10px; background: var(--surface); }

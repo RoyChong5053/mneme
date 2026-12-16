@@ -58,8 +58,8 @@ func TestServesStaticAssets(t *testing.T) {
 	}
 }
 
-// The unsaved-settings bar spans both settings pages, so it must live outside
-// the page sections, and the input listeners must target the real page ids
+// The unsaved-settings bar spans every settings tab, so it must live outside
+// the page sections, and the input listeners must target the real page id
 // (the old #sec-* ids silently disabled the bar and the unload warning).
 func TestUnsavedSettingsBarIsGlobalAndWired(t *testing.T) {
 	html, err := os.ReadFile("index.html")
@@ -81,10 +81,58 @@ func TestUnsavedSettingsBarIsGlobalAndWired(t *testing.T) {
 	if strings.Contains(script, "#sec-retrieval") || strings.Contains(script, "#sec-websearch") {
 		t.Error("app.js still listens for removed #sec-* page ids")
 	}
-	for _, want := range []string{"#page-retrieval", "#page-websearch"} {
-		if !strings.Contains(script, want) {
-			t.Errorf("app.js no longer references %s", want)
+	if !strings.Contains(script, "#page-settings") {
+		t.Error("app.js does not listen to #page-settings")
+	}
+	for _, gone := range []string{"#page-retrieval", "#page-websearch"} {
+		if strings.Contains(script, gone) {
+			t.Errorf("app.js still references removed page %s", gone)
 		}
+	}
+}
+
+// Settings is one page with Retrieval, Web Search and Maintenance tabs, and
+// its nav entry sits in the bottom group. Health check and registry backup
+// belong in Maintenance rather than the global top bar.
+func TestSettingsPageConsolidatesTools(t *testing.T) {
+	raw, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(raw)
+	for _, gone := range []string{`id="page-retrieval"`, `id="page-websearch"`, `class="topbar"`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("index.html still contains %s", gone)
+		}
+	}
+	if !strings.Contains(page, `id="page-settings"`) {
+		t.Fatal("index.html is missing #page-settings")
+	}
+	if !strings.Contains(page, `class="nav-bottom"`) ||
+		!strings.Contains(page, `href="#/settings" class="nav-item" data-page="settings"`) {
+		t.Error("Settings nav entry is missing from the bottom nav group")
+	}
+	if !strings.Contains(page, `class="console-desc"`) || !strings.Contains(page, `class="console-id"`) {
+		t.Error("the console title/description header is missing")
+	}
+	if strings.Contains(page, `class="nav-brand"`) {
+		t.Error("nav-brand should no longer live in the sidebar")
+	}
+	// Check health / Backup registry must sit inside the Settings page.
+	settings := page[strings.Index(page, `id="page-settings"`):]
+	if end := strings.Index(settings, `id="page-jobs"`); end >= 0 {
+		settings = settings[:end]
+	}
+	for _, want := range []string{"refreshHealth()", "backup()", `id="health"`, "Check health", "Backup registry"} {
+		if !strings.Contains(settings, want) {
+			t.Errorf("settings page is missing %s", want)
+		}
+	}
+	if strings.Count(page, "withBusy(this, () => refreshHealth())") != 1 {
+		t.Error("Check health should appear exactly once, inside Settings")
+	}
+	if strings.Count(page, "onclick=\"backup()\"") != 1 {
+		t.Error("Backup registry should appear exactly once, inside Settings")
 	}
 }
 

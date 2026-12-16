@@ -181,36 +181,69 @@ async function loadInfo() {
 // the documents ledger just to look at settings. The old sticky section nav
 // was anchors over one long scroll; a scroll-spy listener came with it, and
 // with it this, the page knows exactly where the reader is.
-const PAGES = ['collections', 'documents', 'retrieval', 'websearch', 'jobs', 'logs'];
+const PAGES = ['collections', 'documents', 'jobs', 'logs', 'settings'];
+const SETTINGS_TABS = ['retrieval', 'websearch', 'maintenance'];
+const LEGACY_PAGES = { retrieval: 'retrieval', websearch: 'websearch' };
+let settingsTabCur = 'retrieval';
 const pageLoaded = {};
+function settingsTab(tab, updateHash) {
+  if (!SETTINGS_TABS.includes(tab)) tab = 'retrieval';
+  settingsTabCur = tab;
+  for (const b of document.querySelectorAll('#page-settings .tab')) {
+    const on = b.dataset.settingsTab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const p of document.querySelectorAll('#page-settings .tab-pane')) {
+    p.classList.toggle('active', p.dataset.settingsPane === tab);
+  }
+  if (updateHash !== false && location.hash !== '#/settings/' + tab) {
+    history.replaceState(null, '', '#/settings/' + tab);
+  }
+}
 function route() {
   let h = location.hash || '';
-  let page = (h.match(/^#\/([a-z-]+)/) || [])[1];
+  const m = h.match(/^#\/([a-z-]+)(?:\/([a-z-]+))?/) || [];
+  let page = m[1];
+  let sub = m[2];
   if (!page && h.indexOf('#sec-') === 0) {
     // Old single-page bookmarks (#sec-documents) still mean something.
     const p = h.slice(5);
-    if (PAGES.includes(p)) { page = p; history.replaceState(null, '', '#/' + p); }
+    if (PAGES.includes(p) || LEGACY_PAGES[p]) { page = p; sub = ''; history.replaceState(null, '', '#/' + p); }
+  }
+  // Retrieval and Web Search moved into Settings (as tabs); old bookmarks and
+  // links still land on the right tab instead of the collections page.
+  if (LEGACY_PAGES[page]) {
+    sub = LEGACY_PAGES[page];
+    page = 'settings';
+    history.replaceState(null, '', '#/settings/' + sub);
   }
   if (!PAGES.includes(page)) page = 'collections';
+  if (page === 'settings') {
+    settingsTab(SETTINGS_TABS.includes(sub) ? sub : settingsTabCur, true);
+  }
   for (const p of PAGES) document.getElementById('page-' + p).classList.toggle('active', p === page);
   for (const a of document.querySelectorAll('.nav-item')) a.classList.toggle('active', a.dataset.page === page);
   try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
   loadPage(page);
 }
 async function loadPage(p) {
-  // Retrieval and web search are two views of one settings form (savebar
-  // writes the whole s-* payload), so they share a single load: visiting one
-  // must not re-fetch and clobber unsaved edits made on the other.
-  const isSettings = p === 'retrieval' || p === 'websearch';
-  const key = isSettings ? 'settings' : p;
+  // Retrieval, Web Search and Maintenance are tabs of one settings form
+  // (savebar writes the whole s-* payload), so they share a single load:
+  // switching tabs must not re-fetch and clobber unsaved edits.
+  const key = p;
   if (pageLoaded[key]) return;
   pageLoaded[key] = true;
+  let ok = true;
   // Collections load at boot (the landing page, and the settings forms and
   // the vectorize datalist read the same cache), so they need no fetch here.
   if (p === 'documents') await loadDocs();
-  else if (isSettings) await loadSettings();
+  else if (p === 'settings') ok = await loadSettings();
   else if (p === 'logs') await loadAudit();
   else if (p === 'jobs') loadJobs();
+  // A failed settings fetch must not mark the page loaded forever: retrying
+  // by revisiting Settings should actually retry.
+  if (!ok) delete pageLoaded[key];
 }
 addEventListener('hashchange', route);
 
@@ -640,7 +673,7 @@ async function loadSettings() {
   // Before the fetch: a failed load still has to leave a usable form.
   buildProviderBlocks();
   let s;
-  try { s = await api('GET', '/api/settings'); } catch (e) { st.textContent = 'settings failed: ' + e.message; return; }
+  try { s = await api('GET', '/api/settings'); } catch (e) { st.textContent = 'settings failed: ' + e.message; return false; }
   fillColSelect('s-col-qdrant', 'vectra', '(search all enabled)');
   ensureOption('s-col-qdrant', s.default_collection_vectra || s.default_collection_qdrant);
   document.getElementById('s-col-qdrant').value = s.default_collection_vectra || s.default_collection_qdrant || '';
@@ -668,6 +701,7 @@ async function loadSettings() {
   updateProviderBlocks();
   snapshotSettings();
   st.textContent = '';
+  return true;
 }
 function settingsPayload() {
   const g = id => document.getElementById(id);
@@ -717,21 +751,24 @@ function loadProviderFields(s) {
 // out-of-range field can never silently turn into a default or NaN.
 function validateSettings() {
   const rules = [
-    ['s-topk', 'Top K', 1, 100, true],
-    ['s-thr', 'Threshold', 0, 1, false],
-    ['s-recall', 'Rerank recall', 1, 1000, true],
-    ['s-qmax', 'Query max chars', 0, 1e9, true],
-    ['s-dmax', 'Doc max chars', 0, 1e9, true],
-    ['s-ebatch', 'Embed batch', 0, 128, true],
-    ['s-wcount', 'Search results', 0, 50, true],
-    ['s-wfresh', 'Freshness days', 0, 36500, true],
-    ['s-wingest', 'Ingest count', 0, 50, true]
+    ['s-topk', 'Top K', 1, 100, true, 'retrieval'],
+    ['s-thr', 'Threshold', 0, 1, false, 'retrieval'],
+    ['s-recall', 'Rerank recall', 1, 1000, true, 'retrieval'],
+    ['s-qmax', 'Query max chars', 0, 1e9, true, 'retrieval'],
+    ['s-dmax', 'Doc max chars', 0, 1e9, true, 'retrieval'],
+    ['s-ebatch', 'Embed batch', 0, 128, true, 'retrieval'],
+    ['s-wcount', 'Search results', 0, 50, true, 'websearch'],
+    ['s-wfresh', 'Freshness days', 0, 36500, true, 'websearch'],
+    ['s-wingest', 'Ingest count', 0, 50, true, 'websearch']
   ];
-  for (const [id, label, min, max, int] of rules) {
+  for (const [id, label, min, max, int, tab] of rules) {
     const el = document.getElementById(id);
     const raw = el.value.trim();
     const v = Number(raw);
     if (raw === '' || !Number.isFinite(v) || (int && !Number.isInteger(v)) || v < min || v > max) {
+      // The bad field may live on the other settings tab: switch there so
+      // focus and select actually land on something the user can see.
+      if (settingsTabCur !== tab) settingsTab(tab, true);
       toast(label + ' must be ' + (int ? 'a whole number' : 'a number') + ' between ' + min + ' and ' + max, 'err');
       el.focus();
       el.select();
@@ -751,7 +788,7 @@ async function saveSettings() {
     // shows up as an advisory warning, not a failed save (failover must stay
     // configurable while qdrant is down).
     //
-    // #s-status sits inside the Retrieval panel, so on its own it says nothing
+    // #s-status sits inside the Retrieval tab, so on its own it says nothing
     // when the button that was pressed lives in Web Search. Toast too: it is
     // the only feedback that is visible from wherever the save was clicked.
     const warned = res && Array.isArray(res.warnings) && res.warnings.length;
@@ -806,8 +843,8 @@ function updateSaveBar() {
   const changed = settingsDiff();
   if (!changed.length) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
-  // Retrieval and Web Search share one payload. Say where the changes live so
-  // an edit on the other page is never saved blind.
+  // Retrieval and Web Search are two tabs of one payload. Say where the
+  // changes live so an edit on the other tab is never saved blind.
   const onWeb = changed.filter(k => WEBSEARCH_KEYS.has(k)).length;
   const onRet = changed.length - onWeb;
   const where = onWeb && onRet ? ' (' + onRet + ' in Retrieval, ' + onWeb + ' in Web Search)'
@@ -824,11 +861,11 @@ function discardSettings() {
     .then(ok => { if (ok) loadSettings(); });
 }
 
-// One listener for the whole form: the settings fields live in two panels and
+// One listener for the whole form: the settings fields live in two tabs and
 // a third of them are inside conditionally shown provider blocks.
 let saveBarPending = false;
-document.addEventListener('input', e => { if (e.target.closest('#page-retrieval, #page-websearch')) queueSaveBar(); });
-document.addEventListener('change', e => { if (e.target.closest('#page-retrieval, #page-websearch')) queueSaveBar(); });
+document.addEventListener('input', e => { if (e.target.closest('#page-settings')) queueSaveBar(); });
+document.addEventListener('change', e => { if (e.target.closest('#page-settings')) queueSaveBar(); });
 function queueSaveBar() {
   if (saveBarPending) return;
   saveBarPending = true;

@@ -11,27 +11,27 @@
 <div id="layout">
 
 <nav id="nav" aria-label="Main">
-  <div class="nav-brand">
-    <h1>RAG Console</h1>
-    <span id="ver"></span>
-  </div>
   <div class="nav-items">
     <a href="#/collections" class="nav-item" data-page="collections"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Collections</span></a>
     <a href="#/documents" class="nav-item" data-page="documents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg><span>Documents</span></a>
-    <a href="#/retrieval" class="nav-item" data-page="retrieval"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Retrieval</span></a>
-    <a href="#/websearch" class="nav-item" data-page="websearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>Web search</span></a>
     <a href="#/jobs" class="nav-item" data-page="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Jobs</span><span id="job-badge" class="nav-badge" hidden></span></a>
     <a href="#/logs" class="nav-item" data-page="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>Logs</span></a>
+  </div>
+  <div class="nav-bottom">
+    <a href="#/settings" class="nav-item" data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></a>
   </div>
 </nav>
 
 <main id="main">
-<header class="topbar">
-  <span class="spacer"></span>
-  <div id="health"></div>
-  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
-  <button onclick="backup()" title="Download collections.json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Backup registry</span></button>
-  <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
+<header class="console-head">
+  <div class="console-id">
+    <h1>RAG Console</h1>
+    <p class="console-desc">Control panel for this machine’s local RAG service: curate vector collections, turn documents into searchable chunks, archive web searches, and tune retrieval settings — no config files needed.</p>
+  </div>
+  <div class="console-meta">
+    <span id="ver"></span>
+    <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
+  </div>
 </header>
 
 <section class="page" id="page-collections">
@@ -238,64 +238,99 @@
 </aside>
 </section>
 
-<section class="page" id="page-retrieval">
+<section class="page" id="page-settings">
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">
-      <h2>Retrieval &amp; Embedding</h2>
+      <h2>Settings</h2>
+      <div class="sub">Server-wide defaults and maintenance for this instance. Unsaved changes are collected in the bar at the bottom.</div>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Settings sections">
+    <button class="tab active" role="tab" data-settings-tab="retrieval" onclick="settingsTab('retrieval')">Retrieval &amp; Embedding</button>
+    <button class="tab" role="tab" data-settings-tab="websearch" onclick="settingsTab('websearch')">Web Search</button>
+    <button class="tab" role="tab" data-settings-tab="maintenance" onclick="settingsTab('maintenance')">Maintenance</button>
+  </div>
+
+  <div class="tab-pane active" data-settings-pane="retrieval" role="tabpanel">
+    <div class="pane-head">
+      <h3>Retrieval &amp; Embedding</h3>
       <div class="sub">Defaults used by every frontend <button class="help" aria-label="Where these defaults come from" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></div>
     </div>
-  </div>
-  <div id="settings-panel">
-  <div class="group-title">Default scope</div>
-  <div class="form-grid">
-    <div class="field"><label>Backend</label><div><span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></div></div>
-    <div class="field"><label for="s-col-qdrant">Default collection</label><select id="s-col-qdrant"></select><span class="hint">Empty = search all enabled</span></div>
-  </div>
-  <div class="group-title">Ranking</div>
-  <div class="form-grid">
-    <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
-    <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
-    <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
-  </div>
-  <div class="switch-row">
-    <label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label>
-    <label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label>
-  </div>
-  <div class="group-title">Limits &amp; embedding</div>
-  <div class="form-grid">
-    <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
-    <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
-    <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
-    <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
-  </div>
-  <div id="s-status" class="prov" aria-live="polite"></div>
-  </div>
-</div>
-</section>
-
-<section class="page" id="page-websearch">
-<div class="panel websearch">
-  <div class="panel-head">
-    <div class="panel-title">
-      <h2>Web Search</h2>
-      <div class="sub">Only the selected provider is called, and every search files one dated document <button class="help" aria-label="What happens when the provider is down" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></div>
+    <div id="settings-panel">
+    <div class="group-title">Default scope</div>
+    <div class="form-grid">
+      <div class="field"><label>Backend</label><div><span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></div></div>
+      <div class="field"><label for="s-col-qdrant">Default collection</label><select id="s-col-qdrant"></select><span class="hint">Empty = search all enabled</span></div>
+    </div>
+    <div class="group-title">Ranking</div>
+    <div class="form-grid">
+      <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
+      <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
+      <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
+    </div>
+    <div class="switch-row">
+      <label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label>
+      <label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label>
+    </div>
+    <div class="group-title">Limits &amp; embedding</div>
+    <div class="form-grid">
+      <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+      <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+      <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
+      <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
+    </div>
+    <div id="s-status" class="prov" aria-live="polite"></div>
     </div>
   </div>
 
-  <div class="form-grid">
-    <div class="field"><label for="s-wprovider">Provider</label><select id="s-wprovider" onchange="updateProviderBlocks()"><option value="">(choose one)</option></select><span class="hint">No failover: only this provider is called</span></div>
-    <div class="field"><label for="s-wcount">Results</label><input type="number" id="s-wcount" min="0" max="50" title="How many results web_search asks for. 0 = 10"><span class="hint">0 = 10</span></div>
-    <div class="field"><label for="s-wfresh">Freshness (days)</label><input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"><span class="hint">0 = no limit</span></div>
-    <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
-    <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
-    <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
-  </div>
-  <div class="switch-row">
-    <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
+  <div class="tab-pane" data-settings-pane="websearch" role="tabpanel">
+    <div class="pane-head">
+      <h3>Web Search</h3>
+      <div class="sub">Only the selected provider is called, and every search files one dated document <button class="help" aria-label="What happens when the provider is down" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label for="s-wprovider">Provider</label><select id="s-wprovider" onchange="updateProviderBlocks()"><option value="">(choose one)</option></select><span class="hint">No failover: only this provider is called</span></div>
+      <div class="field"><label for="s-wcount">Results</label><input type="number" id="s-wcount" min="0" max="50" title="How many results web_search asks for. 0 = 10"><span class="hint">0 = 10</span></div>
+      <div class="field"><label for="s-wfresh">Freshness (days)</label><input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"><span class="hint">0 = no limit</span></div>
+      <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
+      <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
+      <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
+    </div>
+    <div class="switch-row">
+      <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
+    </div>
+    <div id="prov-blocks"></div>
   </div>
 
-  <div id="prov-blocks"></div>
+  <div class="tab-pane" data-settings-pane="maintenance" role="tabpanel">
+    <div class="pane-head">
+      <h3>Maintenance</h3>
+      <div class="sub">One-off diagnostics and registry backup. Nothing here runs automatically.</div>
+    </div>
+    <div class="maintenance-grid">
+      <div class="maint-card">
+        <div class="maint-head">
+          <div>
+            <b>Health check</b>
+            <div class="sub">Probe the active backend, embedding/rerank endpoints and one-api on demand. No automatic probing.</div>
+          </div>
+          <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
+        </div>
+        <div id="health"></div>
+      </div>
+      <div class="maint-card">
+        <div class="maint-head">
+          <div>
+            <b>Backup registry</b>
+            <div class="sub">Download collections.json — the list of collections and their metadata, without vectors.</div>
+          </div>
+          <button onclick="backup()" title="Download collections.json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Backup registry</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 </section>
 
