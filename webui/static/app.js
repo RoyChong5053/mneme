@@ -181,6 +181,7 @@ async function loadInfo() {
 // heights and several are tall enough to span the whole viewport, where an
 // observer's "most visible" answer flips around unpredictably.
 function initSectionNav() {
+  if (sectionNavUpdate) { sectionNavUpdate(); return; }
   const nav = document.querySelector('.secnav');
   if (!nav) return;
   const links = [...nav.querySelectorAll('a')];
@@ -199,10 +200,14 @@ function initSectionNav() {
     for (const a of links) a.classList.toggle('active', a.hash === '#' + active.id);
   };
   const queue = () => { if (!pending) { pending = true; requestAnimationFrame(update); } };
+  sectionNavUpdate = update;
   addEventListener('scroll', queue, { passive: true });
   addEventListener('resize', queue);
   update();
 }
+// boot() runs again after a login, and re-attaching the listeners every time
+// would stack one more scroll handler per pass.
+let sectionNavUpdate = null;
 
 /* ---- collections ---- */
 async function load() {

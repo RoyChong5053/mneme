@@ -29,7 +29,7 @@
 <div class="panel" id="sec-retrieval">
   <div class="panel-head">
     <h2>Retrieval &amp; Embedding</h2>
-    <span class="sub">Defaults used by every frontend <button class="help" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></span>
+    <span class="sub">Defaults used by every frontend <button class="help" aria-label="Where these defaults come from" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></span>
   </div>
   <div id="settings-panel">
   <div class="group-title">Default scope</div>
@@ -61,7 +61,7 @@
 <div class="panel websearch" id="sec-websearch">
   <div class="panel-head">
     <h2>Web Search</h2>
-    <span class="sub">Only the selected provider is called, and every search files one dated document <button class="help" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></span>
+    <span class="sub">Only the selected provider is called, and every search files one dated document <button class="help" aria-label="What happens when the provider is down" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></span>
   </div>
 
   <div class="form-grid">
@@ -172,7 +172,7 @@
   <div class="row">
     <input type="file" id="up-file">
     <button onclick="withBusy(this, () => upload())">File into the vault</button>
-    <span class="prov">Named after their content <button class="help" title="Files land in &lt;date&gt;/&lt;channel&gt;/&lt;category&gt;/ and are named after a hash of their content, so the same text filed twice is stored once.">?</button></span>
+    <span class="prov">Named after their content <button class="help" aria-label="How files are named and filed" title="Files land in &lt;date&gt;/&lt;channel&gt;/&lt;category&gt;/ and are named after a hash of their content, so the same text filed twice is stored once.">?</button></span>
   </div>
   <div class="table-wrap"><table id="ftbl"><thead><tr><th>Document</th><th>Filed</th><th>Channel</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
 </div>
