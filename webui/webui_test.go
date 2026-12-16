@@ -121,6 +121,9 @@ func TestSettingsPageConsolidatesTools(t *testing.T) {
 	if !strings.Contains(page, `id="nav-toggle"`) {
 		t.Error("the sidebar hide/show toggle is missing")
 	}
+	if !strings.Contains(page, `id="nav-back"`) {
+		t.Error("the mobile nav drawer backdrop is missing")
+	}
 	// Check health / Backup registry must sit inside the Settings page.
 	settings := page[strings.Index(page, `id="page-settings"`):]
 	if end := strings.Index(settings, `id="page-jobs"`); end >= 0 {

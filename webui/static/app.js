@@ -165,23 +165,48 @@ async function refreshHealth() {
     el.appendChild(b);
   }
 }
-/* ---- sidebar show/hide ---- */
-// Collapsing the nav gives the page the full width; the choice is remembered
-// per browser so a narrow screen does not have to be re-collapsed every visit.
+/* ---- sidebar: desktop hide/show, mobile off-canvas drawer ---- */
+// On desktop the nav is a column that can be collapsed (remembered per
+// browser). On narrow screens it is a drawer opened from the header button,
+// never a top strip; that open state is not persisted.
+const mobileNav = window.matchMedia('(max-width: 900px)');
+function navIsMobile() { return mobileNav.matches; }
+function desktopNavCollapsed() { return document.getElementById('layout').classList.contains('nav-collapsed'); }
+function navDrawerOpen() { return document.body.classList.contains('nav-open'); }
+function syncNavToggle() {
+  const b = document.getElementById('nav-toggle');
+  if (!b) return;
+  const mobile = navIsMobile();
+  const open = mobile ? navDrawerOpen() : !desktopNavCollapsed();
+  const label = mobile ? (open ? 'Close navigation' : 'Open navigation')
+    : (open ? 'Hide sidebar' : 'Show sidebar');
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 function setNavCollapsed(collapsed) {
   document.getElementById('layout').classList.toggle('nav-collapsed', collapsed);
-  const b = document.getElementById('nav-toggle');
-  if (b) {
-    b.title = collapsed ? 'Show sidebar' : 'Hide sidebar';
-    b.setAttribute('aria-label', b.title);
-    b.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-  }
   try { localStorage.setItem('rag.navCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+  syncNavToggle();
+}
+function setNavDrawer(open) {
+  document.body.classList.toggle('nav-open', open);
+  syncNavToggle();
+}
+function closeNavDrawer() {
+  if (navDrawerOpen()) setNavDrawer(false);
 }
 function toggleNav() {
-  setNavCollapsed(!document.getElementById('layout').classList.contains('nav-collapsed'));
+  if (navIsMobile()) setNavDrawer(!navDrawerOpen());
+  else setNavCollapsed(!desktopNavCollapsed());
 }
 try { if (localStorage.getItem('rag.navCollapsed') === '1') setNavCollapsed(true); } catch (e) {}
+syncNavToggle();
+// Crossing the breakpoint closes the drawer so it cannot linger on desktop;
+// the desktop collapsed preference takes over again.
+if (mobileNav.addEventListener) mobileNav.addEventListener('change', () => { setNavDrawer(false); syncNavToggle(); });
+else if (mobileNav.addListener) mobileNav.addListener(() => { setNavDrawer(false); syncNavToggle(); });
+for (const a of document.querySelectorAll('#nav .nav-item')) a.addEventListener('click', closeNavDrawer);
 
 async function loadInfo() {
   try {
@@ -1420,6 +1445,7 @@ document.addEventListener('keydown', e => {
   if (!document.getElementById('modal').classList.contains('hidden')) return;
   if (!document.getElementById('doc-modal').classList.contains('hidden')) { closeDoc(); return; }
   if (document.getElementById('index-panel').classList.contains('open')) { closeIndex(); return; }
+  if (navDrawerOpen()) { closeNavDrawer(); return; }
   closeDetail();
 });
 

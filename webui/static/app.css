@@ -75,14 +75,8 @@ a { color: var(--accent); }
    not in the nav: the first thing you read is what the UI does. */
 .console-head {
   display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
-  position: relative; padding: 4px 2px 16px; margin: 0 0 0;
-  border-bottom: 1px solid var(--border-strong);
-}
-/* Short accent stroke sitting on the rule: gives the masthead its own edge
-   without boxing it in. */
-.console-head::after {
-  content: ""; position: absolute; left: 2px; bottom: -1px; width: 72px; height: 2px;
-  border-radius: 2px; background: var(--accent);
+  padding: 4px 2px 16px; margin: 0;
+  border-bottom: 1px solid var(--border);
 }
 .console-id { min-width: 0; flex: 1 1 420px; }
 .console-id h1 { font-size: 26px; letter-spacing: -.025em; line-height: 1.2; }
@@ -90,6 +84,8 @@ a { color: var(--accent); }
 .console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 5px; }
 .nav-toggle { margin-top: 2px; flex: none; }
 #layout.nav-collapsed #nav { display: none; }
+/* Backdrop for the mobile nav drawer; inert on desktop. */
+.nav-back { display: none; position: fixed; inset: 0; z-index: 90; background: rgba(4, 6, 9, .55); backdrop-filter: blur(2px); }
 #ver { font-size: 11px; font-family: var(--mono); color: var(--faint); overflow-wrap: anywhere; }
 #health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-top: 12px; }
 #health:empty { display: none; }
@@ -594,19 +590,24 @@ html { scroll-behavior: smooth; }
 /* --- mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
   #layout { flex-direction: column; }
-  /* The nav column becomes a top strip: page items in a horizontally
-     scrollable row, Settings pinned at the right end. Pages stack as normal —
-     with the right rail gone there is nothing left to push below the fold. */
-  #nav {
-    position: static; flex: none; width: 100%; height: auto; max-height: none;
-    flex-direction: row; align-items: center; gap: 8px;
-    padding: 8px 10px; overflow: hidden;
+  /* Pages stack full-width; the nav becomes an off-canvas drawer opened by
+     the header button (no horizontal top strip to fight with). */
+  #layout #nav {
+    display: none; position: fixed; top: 0; left: 0; bottom: 0; z-index: 96;
+    width: min(270px, 82vw); height: auto; max-height: none;
+    flex-direction: column; align-items: stretch; gap: 12px;
+    padding: 16px 12px calc(16px + env(safe-area-inset-bottom));
+    border: none; border-right: 1px solid var(--border-strong);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    box-shadow: var(--shadow); overflow: hidden;
   }
-  .nav-items { flex: 1 1 auto; flex-direction: row; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .nav-items::-webkit-scrollbar { display: none; }
-  .nav-bottom { flex: none; margin-top: 0; padding-top: 0; padding-left: 8px; border-top: none; border-left: 1px solid var(--border); }
+  body.nav-open { overflow: hidden; }
+  body.nav-open #layout #nav { display: flex; }
+  body.nav-open #nav-back { display: block; }
+  .nav-items { flex: 0 1 auto; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .nav-bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
   .nav-item { flex: none; white-space: nowrap; }
-  .nav-badge { margin-left: 6px; }
+  .nav-badge { margin-left: auto; }
 }
 @media (max-width: 640px) {
   #layout { padding: 10px; gap: 12px; }
