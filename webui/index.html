@@ -9,9 +9,24 @@
 </head>
 <body>
 <div id="layout">
+
+<nav id="nav" aria-label="Main">
+  <div class="nav-brand">
+    <h1>RAG Console</h1>
+    <span id="ver"></span>
+  </div>
+  <div class="nav-items">
+    <a href="#/collections" class="nav-item" data-page="collections">Collections</a>
+    <a href="#/documents" class="nav-item" data-page="documents">Documents</a>
+    <a href="#/retrieval" class="nav-item" data-page="retrieval">Retrieval</a>
+    <a href="#/websearch" class="nav-item" data-page="websearch">Web search</a>
+    <a href="#/jobs" class="nav-item" data-page="jobs">Jobs<span id="job-badge" class="nav-badge" hidden></span></a>
+    <a href="#/logs" class="nav-item" data-page="logs">Logs</a>
+  </div>
+</nav>
+
 <main id="main">
 <header class="topbar">
-  <h1>RAG Console</h1><span id="ver"></span>
   <span class="spacer"></span>
   <div id="health"></div>
   <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
@@ -19,67 +34,8 @@
   <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
 </header>
 
-<nav class="secnav" aria-label="Sections">
-  <a href="#sec-retrieval">Retrieval</a>
-  <a href="#sec-websearch">Web search</a>
-  <a href="#sec-collections">Collections</a>
-  <a href="#sec-documents">Documents</a>
-</nav>
-
-<div class="panel" id="sec-retrieval">
-  <div class="panel-head">
-    <h2>Retrieval &amp; Embedding</h2>
-    <span class="sub">Defaults used by every frontend <button class="help" aria-label="Where these defaults come from" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></span>
-  </div>
-  <div id="settings-panel">
-  <div class="group-title">Default scope</div>
-  <div class="form-grid">
-    <div class="field"><label>Backend</label><div><span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></div></div>
-    <div class="field"><label for="s-col-qdrant">Default collection</label><select id="s-col-qdrant"></select><span class="hint">Empty = search all enabled</span></div>
-  </div>
-  <div class="group-title">Ranking</div>
-  <div class="form-grid">
-    <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
-    <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
-    <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
-  </div>
-  <div class="switch-row">
-    <label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label>
-    <label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label>
-  </div>
-  <div class="group-title">Limits &amp; embedding</div>
-  <div class="form-grid">
-    <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
-    <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
-    <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
-    <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
-  </div>
-  <div id="s-status" class="prov" aria-live="polite"></div>
-  </div>
-</div>
-
-<div class="panel websearch" id="sec-websearch">
-  <div class="panel-head">
-    <h2>Web Search</h2>
-    <span class="sub">Only the selected provider is called, and every search files one dated document <button class="help" aria-label="What happens when the provider is down" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></span>
-  </div>
-
-  <div class="form-grid">
-    <div class="field"><label for="s-wprovider">Provider</label><select id="s-wprovider" onchange="updateProviderBlocks()"><option value="">(choose one)</option></select><span class="hint">No failover: only this provider is called</span></div>
-    <div class="field"><label for="s-wcount">Results</label><input type="number" id="s-wcount" min="1" max="50" title="How many results web_search asks for. 0 = 10"><span class="hint">0 = 10</span></div>
-    <div class="field"><label for="s-wfresh">Freshness (days)</label><input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"><span class="hint">0 = no limit</span></div>
-    <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
-    <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
-    <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
-  </div>
-  <div class="switch-row">
-    <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
-  </div>
-
-  <div id="prov-blocks"></div>
-</div>
-
-<div class="panel collections" id="sec-collections">
+<section class="page" id="page-collections">
+<div class="panel collections">
   <div class="panel-head">
     <h2>Collections</h2>
     <span id="col-count" class="prov"></span>
@@ -91,9 +47,8 @@
   <div class="table-wrap"><table id="tbl"><thead><tr><th>ID</th><th>Collection</th><th>Chunks</th><th>Backend</th><th>Status</th><th>Consumers</th><th>Provenance</th><th></th></tr></thead><tbody></tbody></table></div>
 </div>
 
-<div id="detail-backdrop" onclick="closeDetail()"></div>
-<div id="detail" role="dialog" aria-label="Collection detail">
-  <div class="drawer-head">
+<div class="panel col-detail" id="detail" aria-label="Collection detail">
+  <div class="detail-head">
     <div>
       <h3 id="d-name"></h3>
       <div id="d-flags" class="prov"></div>
@@ -121,7 +76,7 @@
     <input type="text" id="q" placeholder="query…" aria-label="Recall query" class="grow">
     <span>top_k <input type="number" id="q-topk" value="10" min="1" max="50"></span>
     <span>threshold <input type="number" id="q-thr" value="0" min="0" max="1" step="0.05"></span>
-    <label class="toggle"><input type="checkbox" class="switch" id="q-rerank" checked> Rerank</label>
+    <label class="toggle"><input type="checkbox" id="q-rerank" checked> Rerank</label>
     <button class="primary" onclick="withBusy(this, () => testRecall())">Search</button>
   </div>
   <div id="results"></div>
@@ -137,7 +92,7 @@
   <label for="mc-new">Replacement text</label><textarea id="mc-new" rows="3" placeholder="revised memory text…"></textarea>
   <div class="row">
     <input type="text" id="mc-tags" placeholder="tags, e.g. 生活/健康/作息,DSPD" class="grow">
-    <label class="toggle"><input type="checkbox" class="switch" id="mc-dry"> Dry-run</label>
+    <label class="toggle"><input type="checkbox" id="mc-dry"> Dry-run</label>
     <button onclick="withBusy(this, () => mcUpdate())">Update card (atomic)</button>
   </div>
   <h2>Health (deep)</h2>
@@ -150,8 +105,10 @@
   <div id="vd-out"></div>
   <div id="tag-out"></div>
 </div>
+</section>
 
-<div class="panel" id="sec-documents">
+<section class="page" id="page-documents">
+<div class="panel">
   <div class="panel-head">
     <h2>Documents</h2>
     <span class="spacer"></span>
@@ -217,6 +174,40 @@
   </div>
   <div id="preview-out"></div>
 </div>
+</section>
+
+<section class="page" id="page-retrieval">
+<div class="panel">
+  <div class="panel-head">
+    <h2>Retrieval &amp; Embedding</h2>
+    <span class="sub">Defaults used by every frontend <button class="help" aria-label="Where these defaults come from" title="settings.json wins over config.yaml, and is only seeded from it on the first run">?</button></span>
+  </div>
+  <div id="settings-panel">
+  <div class="group-title">Default scope</div>
+  <div class="form-grid">
+    <div class="field"><label>Backend</label><div><span class="badge b-vec">vectra</span> <small class="dim">single-backend server</small></div></div>
+    <div class="field"><label for="s-col-qdrant">Default collection</label><select id="s-col-qdrant"></select><span class="hint">Empty = search all enabled</span></div>
+  </div>
+  <div class="group-title">Ranking</div>
+  <div class="form-grid">
+    <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
+    <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
+    <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
+  </div>
+  <div class="switch-row">
+    <label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label>
+    <label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label>
+  </div>
+  <div class="group-title">Limits &amp; embedding</div>
+  <div class="form-grid">
+    <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+    <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
+    <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
+    <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
+  </div>
+  <div id="s-status" class="prov" aria-live="polite"></div>
+  </div>
+</div>
 
 <div id="savebar" class="hidden" role="status">
   <span id="savebar-msg"></span>
@@ -224,26 +215,56 @@
   <button onclick="discardSettings()" title="Reload the saved values from the server">Discard</button>
   <button class="primary" onclick="withBusy(this, () => saveSettings())">Save settings</button>
 </div>
-</main>
+</section>
 
-<aside id="side">
-  <section class="rail-box rail-jobs">
-    <div class="rail-head">
-      <h2>Jobs</h2>
-      <span class="spacer"></span>
-      <button onclick="withBusy(this, () => clearJobs())" title="Remove finished jobs">Clear</button>
-    </div>
-    <div id="jobs"><div class="empty">No jobs yet</div></div>
-  </section>
-  <section class="rail-box rail-audit">
-    <div class="rail-head">
-      <h2>Audit log</h2>
-      <span class="spacer"></span>
-      <button onclick="withBusy(this, () => loadAudit())">Refresh</button>
-    </div>
-    <pre id="audit"></pre>
-  </section>
-</aside>
+<section class="page" id="page-websearch">
+<div class="panel websearch">
+  <div class="panel-head">
+    <h2>Web Search</h2>
+    <span class="sub">Only the selected provider is called, and every search files one dated document <button class="help" aria-label="What happens when the provider is down" title="There is no failover: if the selected provider is down the call fails rather than falling back to another.">?</button></span>
+  </div>
+
+  <div class="form-grid">
+    <div class="field"><label for="s-wprovider">Provider</label><select id="s-wprovider" onchange="updateProviderBlocks()"><option value="">(choose one)</option></select><span class="hint">No failover: only this provider is called</span></div>
+    <div class="field"><label for="s-wcount">Results</label><input type="number" id="s-wcount" min="1" max="50" title="How many results web_search asks for. 0 = 10"><span class="hint">0 = 10</span></div>
+    <div class="field"><label for="s-wfresh">Freshness (days)</label><input type="number" id="s-wfresh" min="0" title="Only results published in the last N days. 0 = no limit"><span class="hint">0 = no limit</span></div>
+    <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
+    <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
+    <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
+  </div>
+  <div class="switch-row">
+    <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
+  </div>
+
+  <div id="prov-blocks"></div>
+</div>
+</section>
+
+<section class="page" id="page-jobs">
+<div class="panel">
+  <div class="panel-head">
+    <h2>Jobs</h2>
+    <span class="sub">Indexing and web-filing work, newest first</span>
+    <span class="spacer"></span>
+    <button onclick="withBusy(this, () => clearJobs())" title="Remove finished jobs">Clear</button>
+  </div>
+  <div id="jobs"><div class="empty">No jobs yet</div></div>
+</div>
+</section>
+
+<section class="page" id="page-logs">
+<div class="panel">
+  <div class="panel-head">
+    <h2>Audit log</h2>
+    <span class="sub">Server log tail — what the indexer did, and whether it is alive</span>
+    <span class="spacer"></span>
+    <button onclick="withBusy(this, () => loadAudit())">Refresh</button>
+  </div>
+  <pre id="audit"></pre>
+</div>
+</section>
+
+</main>
 </div>
 <div id="modal" class="modal-back hidden">
   <div class="modal" role="dialog" aria-modal="true">

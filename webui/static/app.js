@@ -175,39 +175,43 @@ async function loadInfo() {
   } catch (e) { document.getElementById('ver').textContent = ''; }
 }
 
-/* ---- section nav ---- */
-// Highlights whichever section the sticky bar is sitting over. Computed from
-// geometry rather than an IntersectionObserver: the sections are different
-// heights and several are tall enough to span the whole viewport, where an
-// observer's "most visible" answer flips around unpredictably.
-function initSectionNav() {
-  if (sectionNavUpdate) { sectionNavUpdate(); return; }
-  const nav = document.querySelector('.secnav');
-  if (!nav) return;
-  const links = [...nav.querySelectorAll('a')];
-  const targets = links.map(a => document.getElementById(a.hash.slice(1))).filter(Boolean);
-  if (!targets.length) return;
-  let pending = false;
-  const update = () => {
-    pending = false;
-    // A section is active when the strip just under the nav falls inside it.
-    // Deliberately not "the last section whose heading passed the line": on a
-    // short page a section can never reach the top, and forcing the last one
-    // active then highlights something the reader is not looking at.
-    const line = nav.getBoundingClientRect().bottom + 8;
-    let active = targets[0];
-    for (const t of targets) if (t.getBoundingClientRect().top <= line) active = t;
-    for (const a of links) a.classList.toggle('active', a.hash === '#' + active.id);
-  };
-  const queue = () => { if (!pending) { pending = true; requestAnimationFrame(update); } };
-  sectionNavUpdate = update;
-  addEventListener('scroll', queue, { passive: true });
-  addEventListener('resize', queue);
-  update();
+/* ---- pages (hash router) ---- */
+// One page on screen at a time. The hash picks it, the nav highlights it, and
+// each page fetches its data on first visit only — there is no reason to pull
+// the documents ledger just to look at settings. The old sticky section nav
+// was anchors over one long scroll; a scroll-spy listener came with it, and
+// with it this, the page knows exactly where the reader is.
+const PAGES = ['collections', 'documents', 'retrieval', 'websearch', 'jobs', 'logs'];
+const pageLoaded = {};
+function route() {
+  let h = location.hash || '';
+  let page = (h.match(/^#\/([a-z-]+)/) || [])[1];
+  if (!page && h.indexOf('#sec-') === 0) {
+    // Old single-page bookmarks (#sec-documents) still mean something.
+    const p = h.slice(5);
+    if (PAGES.includes(p)) { page = p; history.replaceState(null, '', '#/' + p); }
+  }
+  if (!PAGES.includes(page)) page = 'collections';
+  for (const p of PAGES) document.getElementById('page-' + p).classList.toggle('active', p === page);
+  for (const a of document.querySelectorAll('.nav-item')) a.classList.toggle('active', a.dataset.page === page);
+  try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
+  loadPage(page);
 }
-// boot() runs again after a login, and re-attaching the listeners every time
-// would stack one more scroll handler per pass.
-let sectionNavUpdate = null;
+async function loadPage(p) {
+  // Retrieval and web search are two views of one settings form (savebar
+  // writes the whole s-* payload), so they share a single load: visiting one
+  // must not re-fetch and clobber unsaved edits made on the other.
+  const isSettings = p === 'retrieval' || p === 'websearch';
+  const key = isSettings ? 'settings' : p;
+  if (pageLoaded[key]) return;
+  pageLoaded[key] = true;
+  // Collections load at boot (the landing page, and the settings forms and
+  // the vectorize datalist read the same cache), so they need no fetch here.
+  if (p === 'documents') await loadDocs();
+  else if (isSettings) await loadSettings();
+  else if (p === 'logs') await loadAudit();
+}
+addEventListener('hashchange', route);
 
 /* ---- collections ---- */
 async function load() {
@@ -285,12 +289,14 @@ async function newCollection() {
   } catch (e) { toast('create failed: ' + e.message, 'err'); }
 }
 function openDetail() {
-  document.getElementById('detail').classList.add('open');
-  document.getElementById('detail-backdrop').classList.add('open');
+  const d = document.getElementById('detail');
+  d.classList.add('open');
+  // The detail opens as a panel under the collections table: bring it into
+  // view without jumping the table itself out of sight.
+  d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 function closeDetail() {
   document.getElementById('detail').classList.remove('open');
-  document.getElementById('detail-backdrop').classList.remove('open');
 }
 async function select(name) {
   cur = name;
@@ -1093,27 +1099,45 @@ async function submitIndex() {
       mode: document.getElementById('ip-mode').value
     });
     loadJobs();
-    document.getElementById('side').scrollIntoView();
-    toast('job ' + job.id + ' queued — watch the side panel');
+    // The job's home is now a page: go there and watch it run.
+    location.hash = '#/jobs';
+    toast('job ' + job.id + ' queued — watching it on the Jobs page');
   } catch (e) { toast('submit failed: ' + e.message, 'err'); }
 }
 
-/* ---- jobs sidebar ---- */
+/* ---- jobs page ---- */
 async function clearJobs() {
   try { await api('POST', '/api/jobs/clear'); } catch (e) { return; }
   loadJobs();
 }
+// Badge on the Jobs nav item: hidden when idle, a count when work is active,
+// breathing (class pulse) while at least one job is actually running.
+function updateJobBadge(jobs) {
+  const badge = document.getElementById('job-badge');
+  if (!badge) return;
+  const running = jobs.filter(j => j.state === 'running').length;
+  const queued = jobs.filter(j => j.state === 'queued').length;
+  const active = running + queued;
+  badge.hidden = !active;
+  badge.textContent = active;
+  badge.title = running + ' running · ' + queued + ' queued';
+  badge.classList.toggle('pulse', running > 0);
+}
 async function loadJobs() {
   let jobs = [];
   try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
+  // The nav badge is the console's ambient "is it alive" signal now that the
+  // jobs rail is gone: it counts active work and breathes while a job runs,
+  // so a vectorize burst is visible from any page.
+  updateJobBadge(jobs);
   const box = document.getElementById('jobs');
   if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
   box.innerHTML = '';
   for (const j of jobs.slice(0, 50)) {
     const d = document.createElement('div');
     d.className = 'job ' + (j.state === 'done' ? 'done' : j.state === 'error' ? 'error' : '');
-    // The dot is the rail's one moving part: a running job breathes so "the
-    // indexer is alive" reads at a glance; queued/done/error stay static.
+    // A running job's dot breathes so "the indexer is alive" reads at a
+    // glance; queued/done/error stay static.
     const dot = j.state === 'running' ? 'run' : j.state === 'queued' ? 'queued' : j.state === 'done' ? 'done' : 'error';
     const dotHtml = '<span class="job-dot ' + dot + '" title="' + esc(j.state) + '"></span>';
     if (j.kind === 'web') {
@@ -1139,7 +1163,7 @@ async function loadJobs() {
 
 async function loadAudit() {
   try {
-    const j = await api('GET', '/api/audit?lines=80', undefined, false, 5000);
+    const j = await api('GET', '/api/audit?lines=200', undefined, false, 5000);
     const el = document.getElementById('audit');
     el.innerHTML = (j.log || '').split('\n').map(ln => {
       const isErr = /\berror\b/i.test(ln);
@@ -1152,20 +1176,28 @@ async function loadAudit() {
 
 let booted = false;
 async function boot() {
-  if (booted) { loadInfo(); initSectionNav(); load().then(loadSettings); loadDocs(); loadJobs(); loadAudit(); return; }
-  booted = true;
-  // Auth gate: /api/me is public; if the server has auth enabled and this
-  // browser holds no valid token, park on the login overlay instead of
-  // firing a burst of 401s.
-  try {
-    const me = await api('GET', '/api/me', undefined, false, 5000);
-    if (me.auth_enabled && !me.ok) { showLogin(); return; }
-    if (me.auth_enabled && me.ok) hideLogin();
-  } catch (e) { if (e.status === 401) { showLogin(); return; } }
+  if (!booted) {
+    booted = true;
+    // Auth gate: /api/me is public; if the server has auth enabled and this
+    // browser holds no valid token, park on the login overlay instead of
+    // firing a burst of 401s.
+    try {
+      const me = await api('GET', '/api/me', undefined, false, 5000);
+      if (me.auth_enabled && !me.ok) { showLogin(); return; }
+      if (me.auth_enabled && me.ok) hideLogin();
+    } catch (e) { if (e.status === 401) { showLogin(); return; } }
+  }
   loadInfo();
-  initSectionNav();
-  load().then(loadSettings);
-  loadDocs(); loadJobs(); loadAudit();
+  // Collections are the landing page and the shared source for the settings
+  // selects and the vectorize datalist, so they always load up front. route()
+  // then shows the active page and lazily fetches whatever that page needs;
+  // the per-page flags are cleared (except collections, just reloaded) so a
+  // re-login refetches the current page instead of showing stale data.
+  await load();
+  pageLoaded.collections = true;
+  for (const k of Object.keys(pageLoaded)) if (k !== 'collections') delete pageLoaded[k];
+  route();
+  loadJobs();
 }
 document.getElementById('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 document.getElementById('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
