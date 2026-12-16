@@ -304,18 +304,30 @@ input[type=checkbox]:not(.switch) { width: 16px; height: 16px; accent-color: var
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table-wrap { overflow-x: auto; }
-#tbl { table-layout: fixed; }
-#tbl th:nth-child(1) { width: 62px; }
-/* Collection is capped so a short name cannot push Chunks across the panel;
-   long names wrap inside .cname instead of stretching the column. */
-#tbl th:nth-child(2) { width: 260px; }
-#tbl th:nth-child(3) { width: 68px; }
-#tbl th:nth-child(4) { width: 78px; }
-#tbl th:nth-child(5) { width: 84px; }
-#tbl th:nth-child(6) { width: 120px; }
-/* Provenance is the long-text column and takes the slack. */
-#tbl th:nth-child(7) { width: auto; }
-#tbl th:nth-child(8) { width: 74px; }
+/* Fixed columns for the compact fields; Collection takes the slack and
+   Provenance is a bounded two-line summary instead of an ever-growing cell.
+   min-width lets the wrapper scroll on narrow screens instead of crushing
+   the last columns, and the action column stays pinned to the right edge. */
+#tbl { table-layout: fixed; min-width: 880px; }
+#tbl th:nth-child(1) { width: 58px; }
+#tbl th:nth-child(2) { width: auto; }
+#tbl th:nth-child(3) { width: 72px; }
+#tbl th:nth-child(4) { width: 86px; }
+#tbl th:nth-child(5) { width: 92px; }
+#tbl th:nth-child(6) { width: 126px; }
+#tbl th:nth-child(7) { width: 238px; }
+#tbl th:nth-child(8) { width: 92px; }
+#tbl th:nth-child(8), #tbl td.row-actions {
+  position: sticky; right: 0; text-align: right; padding-left: 12px;
+  background: var(--surface); box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .35);
+}
+#tbl tbody tr:hover td.row-actions { background: var(--surface-2); }
+#tbl tbody tr.sel td.row-actions { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+#tbl td.row-actions button { white-space: nowrap; }
+.prov-line {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; max-width: 100%;
+}
 #ftbl { min-width: 560px; }
 th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 650; }
 tbody tr { transition: background .08s; }
@@ -604,6 +616,12 @@ html { scroll-behavior: smooth; }
   #tbl td > :nth-child(2), #ftbl td > :nth-child(2) { flex: 1 1 auto; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
   #tbl td[data-label=""], #ftbl td[data-label=""] { justify-content: flex-start; padding-top: 8px; }
   #tbl td[data-label=""]::before, #ftbl td[data-label=""]::before { content: none; }
+  #tbl { min-width: 0; }
+  #tbl th:nth-child(8), #tbl td.row-actions {
+    position: static; text-align: inherit; background: none; box-shadow: none; padding-left: 0;
+  }
+  #tbl td.row-actions { justify-content: flex-end; }
+  .prov-line { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .num { text-align: left; }
   .table-wrap { overflow-x: visible; }
   input, select, textarea, button { font-size: 16px; }

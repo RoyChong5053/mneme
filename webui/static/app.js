@@ -306,8 +306,18 @@ async function refreshCollections() {
     const status = !c.exists
       ? '<span class="badge b-orphan">orphan</span>'
       : (c.enabled ? '<span class="badge b-on">enabled</span>' : '<span class="badge b-off">disabled</span>');
+    // Provenance is long but secondary: keep it to two ellipsised lines so it
+    // cannot crowd out the Collection name or the row action. The full text
+    // stays available via the cell tooltip and in the collection detail.
+    const provPlain = c.exists
+      ? 'chunk ' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + c.chunk_strategy : '') +
+        ' · ' + (c.embed_model || '?') + (c.embed_provider ? ' @ ' + c.embed_provider : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
+        (c.source_sha256 ? ' · sha ' + c.source_sha256.slice(0, 12) : '')
+      : 'no vectors';
     const prov = c.exists
-      ? 'chunk ' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + ' · ' + esc(c.embed_model || '?') + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') + (c.source_sha256 ? ' · <small>' + esc(c.source_sha256.slice(0, 12)) + '</small>' : '')
+      ? '<span class="prov-line">chunk ' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + '</span>' +
+        '<span class="prov-line">' + esc(c.embed_model || '?') + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
+        (c.source_sha256 ? ' · <small>sha ' + esc(c.source_sha256.slice(0, 12)) + '</small>' : '') + '</span>'
       : '<span class="dim">no vectors</span>';
     tr.innerHTML =
       '<td data-label="ID"><span class="col-id">#' + (c.id != null ? c.id : '—') + '</span></td>' +
@@ -316,9 +326,10 @@ async function refreshCollections() {
       '<td data-label="Backend"><span class="badge ' + (c.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(c.backend || '?') + '</span></td>' +
       '<td data-label="Status">' + status + '</td>' +
       '<td data-label="Consumers">' + esc((c.consumers || []).join(', ')) + '</td>' +
-      '<td data-label="Provenance" class="prov">' + prov + '</td>';
+      '<td data-label="Provenance" class="prov" title="' + esc(provPlain) + '">' + prov + '</td>';
     const td = document.createElement('td');
     td.setAttribute('data-label', '');
+    td.className = 'row-actions';
     const b = document.createElement('button');
     b.textContent = 'Manage';
     b.onclick = () => withBusy(b, () => select(c.name));
