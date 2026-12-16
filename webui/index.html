@@ -175,6 +175,20 @@
     <span class="prov">Named after their content <button class="help" aria-label="How files are named and filed" title="Files land in &lt;date&gt;/&lt;channel&gt;/&lt;category&gt;/ and are named after a hash of their content, so the same text filed twice is stored once.">?</button></span>
   </div>
   <div class="table-wrap"><table id="ftbl"><thead><tr><th>Document</th><th>Filed</th><th>Channel</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
+  <div class="pager" id="doc-pager">
+    <label class="check" title="Documents per page">per page
+      <select id="doc-size" onchange="loadDocs(0)">
+        <option value="10" selected>10</option>
+        <option value="20">20</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+      </select>
+    </label>
+    <span class="spacer"></span>
+    <span id="doc-page-info" class="prov"></span>
+    <button id="doc-prev" onclick="docGo(-1)" disabled title="Previous page">‹ Prev</button>
+    <button id="doc-next" onclick="docGo(1)" disabled title="Next page">Next ›</button>
+  </div>
 </div>
 
 <div id="index-panel">
@@ -213,7 +227,7 @@
 </main>
 
 <aside id="side">
-  <section class="rail-block">
+  <section class="rail-box rail-jobs">
     <div class="rail-head">
       <h2>Jobs</h2>
       <span class="spacer"></span>
@@ -221,7 +235,7 @@
     </div>
     <div id="jobs"><div class="empty">No jobs yet</div></div>
   </section>
-  <section class="rail-block rail-audit">
+  <section class="rail-box rail-audit">
     <div class="rail-head">
       <h2>Audit log</h2>
       <span class="spacer"></span>

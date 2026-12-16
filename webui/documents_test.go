@@ -67,6 +67,79 @@ func TestDocumentsListingUsesTheLedger(t *testing.T) {
 	}
 }
 
+// The listing is paged: offset/limit slice the ledger and the response
+// carries the total, so the dashboard can draw a pager in one round trip.
+func TestDocumentsListingIsPaged(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	for i := 0; i < 5; i++ {
+		if _, err := eng.FileDocument(engine.Document{
+			Channel: "web", Title: "page " + string(rune('a'+i)), Text: "body of page " + string(rune('a'+i)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// First page: two of five, total says five.
+	req := httptest.NewRequest("GET", "/api/documents?limit=2&offset=0", nil)
+	rec := httptest.NewRecorder()
+	h.handleDocuments(rec, req)
+	var page struct {
+		Documents []engine.DocEntry `json:"documents"`
+		Total     int               `json:"total"`
+		Offset    int               `json:"offset"`
+		Limit     int               `json:"limit"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 5 || page.Offset != 0 || page.Limit != 2 {
+		t.Fatalf("meta = %+v, want total 5 offset 0 limit 2", page)
+	}
+	if len(page.Documents) != 2 {
+		t.Fatalf("page 1 should hold 2 documents, got %d", len(page.Documents))
+	}
+	// Second page: the remaining three, and it must not repeat page 1.
+	req = httptest.NewRequest("GET", "/api/documents?limit=2&offset=2", nil)
+	rec = httptest.NewRecorder()
+	h.handleDocuments(rec, req)
+	var page2 struct {
+		Documents []engine.DocEntry `json:"documents"`
+		Total     int               `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page2); err != nil {
+		t.Fatal(err)
+	}
+	if page2.Total != 5 || len(page2.Documents) != 2 {
+		t.Fatalf("page 2 = total %d, %d documents, want 5 and 2", page2.Total, len(page2.Documents))
+	}
+	for _, a := range page.Documents {
+		for _, b := range page2.Documents {
+			if a.Path == b.Path {
+				t.Errorf("pages overlap on %q", a.Path)
+			}
+		}
+	}
+	// A channel filter pages over the filtered set, not the whole ledger.
+	req = httptest.NewRequest("GET", "/api/documents?channel=web&limit=10&offset=0", nil)
+	rec = httptest.NewRecorder()
+	h.handleDocuments(rec, req)
+	var filtered struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &filtered); err != nil {
+		t.Fatal(err)
+	}
+	if filtered.Total != 5 {
+		t.Errorf("channel-filtered total = %d, want 5", filtered.Total)
+	}
+	// An offset past the end is clamped, not an error.
+	req = httptest.NewRequest("GET", "/api/documents?limit=10&offset=99", nil)
+	rec = httptest.NewRecorder()
+	h.handleDocuments(rec, req)
+	if rec.Code != 200 {
+		t.Errorf("offset past the end should clamp, got %d", rec.Code)
+	}
+}
+
 // The search returns the document's identity, not just a file name.
 func TestDocumentSearchReturnsIdentity(t *testing.T) {
 	h, eng := newDocumentHandler(t)

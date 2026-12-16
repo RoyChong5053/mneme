@@ -217,11 +217,15 @@ th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--bord
 .table-wrap { overflow-x: auto; }
 #tbl { table-layout: fixed; }
 #tbl th:nth-child(1) { width: 62px; }
+/* Collection is capped so a short name cannot push Chunks across the panel;
+   long names wrap inside .cname instead of stretching the column. */
+#tbl th:nth-child(2) { width: 260px; }
 #tbl th:nth-child(3) { width: 68px; }
 #tbl th:nth-child(4) { width: 78px; }
 #tbl th:nth-child(5) { width: 84px; }
 #tbl th:nth-child(6) { width: 120px; }
-#tbl th:nth-child(7) { width: 200px; }
+/* Provenance is the long-text column and takes the slack. */
+#tbl th:nth-child(7) { width: auto; }
 #tbl th:nth-child(8) { width: 74px; }
 #ftbl { min-width: 560px; }
 th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 650; }
@@ -307,24 +311,40 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .doc-hit .doc-line { font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; }
 .doc-hit mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; padding: 0 1px; }
 .doc-hit .row { margin-top: 8px; }
+/* Pager under the documents table: page size, position, and prev/next. */
+.pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.pager .spacer { flex: 1; }
+.pager select { width: auto; min-width: 64px; }
+.pager .prov { font-size: 12px; }
 
 /* ---- sidebar: jobs + audit ---- */
-/* A flex column with a definite height so the audit log absorbs whatever the
-   jobs list does not use. The rail used to hold jobs alone, which left the
-   whole lower right of the page empty whenever nothing was running. */
+/* Two separate boxes instead of one column sharing a budget: the jobs box
+   grows from its content, the audit log keeps a fixed small footprint pinned
+   to the bottom. A burst of vectorize jobs therefore stretches the jobs box
+   and pushes the log down; Clear (which only drops finished jobs) gives the
+   space back. The old layout capped jobs at 40% and gave the log the rest,
+   which squeezed every job into a scroll box and let the log dominate. */
 #side {
   flex: 0 0 300px; position: sticky; top: 16px; height: calc(100vh - 32px);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 14px; display: flex; flex-direction: column; gap: 16px;
+  padding: 14px; display: flex; flex-direction: column; gap: 14px;
   min-width: 0; overflow: hidden;
 }
-.rail-block { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.rail-box {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px;
+}
 .rail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex: none; }
 .rail-head h2 { font-size: 14px; }
-/* Capped so a long job list cannot push the log out of the rail. */
-#jobs { overflow-y: auto; flex: 0 1 auto; max-height: 40%; min-height: 0; }
-.rail-audit { flex: 1 1 0; }
+/* Jobs drive their own height and shrink only when the rail runs out of
+   room; the list scrolls inside the box instead of capping at 40%. */
+.rail-jobs { flex: 0 1 auto; }
+#jobs { overflow-y: auto; min-height: 0; }
+/* The log stays small and is pinned to the bottom; it yields ground (to a
+   floor) only when jobs genuinely need the space. */
+.rail-audit { flex: 0 1 200px; min-height: 120px; margin-top: auto; }
 .job { border: 1px solid var(--border); border-left: 3px solid var(--faint); border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 8px; font-size: 12px; background: var(--surface-2); }
+.job:last-child { margin-bottom: 0; }
 .job .bar { height: 6px; background: var(--border); border-radius: 3px; margin: 7px 0; overflow: hidden; }
 .job .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
 .job.done { border-left-color: var(--ok); }
@@ -332,12 +352,22 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .job.error { border-left-color: var(--bad); }
 .job.error .bar i { background: var(--bad); }
 .job small { color: var(--muted); }
+/* Status dot: the one moving part of the rail. A running job breathes so
+   "the indexer is alive" reads at a glance; done/error are static. */
+.job-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); margin-right: 7px; vertical-align: baseline; }
+.job-dot.run { background: var(--accent); animation: job-pulse 1.5s ease-in-out infinite; }
+.job-dot.queued { background: var(--warn); }
+.job-dot.done { background: var(--ok); }
+.job-dot.error { background: var(--bad); }
+@keyframes job-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(91, 156, 245, .55); }
+  50% { box-shadow: 0 0 0 5px rgba(91, 156, 245, 0); }
+}
 #index-panel { border: 1px solid rgba(91, 156, 245, .5); background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-top: 14px; display: none; }
 .warn { color: var(--warn); font-size: 12px; }
 
 /* ---- audit ---- */
-/* Height comes from the rail: it fills what the jobs list leaves and scrolls
-   inside it. */
+/* The box has a fixed small footprint; the log fills it and scrolls inside. */
 #audit {
   background: var(--bg); color: var(--muted); border: 1px solid var(--border);
   border-radius: var(--radius-sm); font: 12px/1.6 var(--mono); padding: 8px 6px;
@@ -424,8 +454,9 @@ html { scroll-behavior: smooth; }
      stacking it on top would push the whole console below the fold. Jobs are
      still reachable — submitting one scrolls here and toasts. */
   #side { flex: 0 0 auto; position: static; width: 100%; height: auto; max-height: none; order: 99; }
-  /* Stacked, there is no viewport height for the log to absorb. */
-  .rail-audit { flex: none; }
+  /* Stacked, there is no viewport height for the boxes to share: jobs take
+     what they need, the log keeps a bounded scroll area. */
+  .rail-audit { flex: none; margin-top: 0; }
   #jobs { max-height: none; }
   #audit { max-height: 40vh; }
 }

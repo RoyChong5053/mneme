@@ -739,6 +739,10 @@ addEventListener('beforeunload', e => {
 
 /* ---- documents vault ---- */
 let docState = { channels: {}, dir: '' };
+// Pagination over the ledger listing: docPage is 0-based, docPageSize the
+// user-chosen rows per page (default 10 — a preset listing, not a dump).
+let docPage = 0;
+let docPageSize = 10;
 // The search is the "10%" path: the exact string, in the raw document, with
 // the document's identity attached.
 function docSince() {
@@ -939,9 +943,14 @@ function closeDoc() {
   }
   document.getElementById('doc-modal').classList.add('hidden');
 }
-async function loadDocs() {
+async function loadDocs(page) {
+  if (typeof page === 'number') docPage = page;
+  const sizeSel = document.getElementById('doc-size');
+  const size = sizeSel ? (+sizeSel.value || docPageSize) : docPageSize;
+  docPageSize = size;
   let j;
-  try { j = await api('GET', '/api/documents?limit=100'); } catch (e) { toast('documents failed: ' + e.message, 'err'); return; }
+  try { j = await api('GET', '/api/documents?limit=' + size + '&offset=' + (docPage * size)); }
+  catch (e) { toast('documents failed: ' + e.message, 'err'); return; }
   docState.channels = j.channels || {};
   docState.dir = j.dir || '';
   document.getElementById('doc-dir').textContent = docState.dir + ' — filed by machine, never curated by hand';
@@ -970,6 +979,29 @@ async function loadDocs() {
     tr.appendChild(td);
     tb.appendChild(tr);
   }
+  renderDocPager(j);
+}
+
+// The pager lives under the table: where you are, how many there are, and the
+// two buttons. An empty vault still shows the size control but no page count.
+function renderDocPager(j) {
+  const total = j.total || 0;
+  const pages = Math.max(1, Math.ceil(total / docPageSize));
+  if (docPage > pages - 1) docPage = pages - 1;
+  const info = document.getElementById('doc-page-info');
+  const prev = document.getElementById('doc-prev');
+  const next = document.getElementById('doc-next');
+  if (info) info.textContent = total
+    ? (docPage + 1) + ' / ' + pages + ' · ' + total + ' document' + (total === 1 ? '' : 's')
+    : '';
+  if (prev) prev.disabled = docPage <= 0;
+  if (next) next.disabled = docPage >= pages - 1;
+}
+
+function docGo(dir) {
+  const next = docPage + dir;
+  if (next < 0) return;
+  loadDocs(next);
 }
 async function toggleHistory(path, tr) {
   let row = tr.nextElementSibling;
@@ -996,7 +1028,7 @@ async function upload() {
     const r = await api('POST', '/api/documents/upload', fd, true, 120000);
     toast(r.deduped ? 'already in the vault: ' + r.path : 'filed: ' + r.path);
     inp.value = '';
-    loadDocs();
+    loadDocs(0); // newest first: jump back to page 1 so the filing is visible
   } catch (e) { toast('upload failed: ' + e.message, 'err'); }
 }
 
@@ -1077,13 +1109,17 @@ async function loadJobs() {
   const box = document.getElementById('jobs');
   if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
   box.innerHTML = '';
-  for (const j of jobs.slice(0, 15)) {
+  for (const j of jobs.slice(0, 50)) {
     const d = document.createElement('div');
     d.className = 'job ' + (j.state === 'done' ? 'done' : j.state === 'error' ? 'error' : '');
+    // The dot is the rail's one moving part: a running job breathes so "the
+    // indexer is alive" reads at a glance; queued/done/error stay static.
+    const dot = j.state === 'running' ? 'run' : j.state === 'queued' ? 'queued' : j.state === 'done' ? 'done' : 'error';
+    const dotHtml = '<span class="job-dot ' + dot + '" title="' + esc(j.state) + '"></span>';
     if (j.kind === 'web') {
       // A web filing: the pages of one search, landing one by one.
       const pct = j.pages_total ? Math.round(j.pages_done / j.pages_total * 100) : (j.state === 'done' ? 100 : 0);
-      d.innerHTML = '<b>' + esc(j.id) + '</b> <span class="badge b-on">web</span> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
+      d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> <span class="badge b-on">web</span> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
         esc(j.label || '(web search)') + ' → ' + esc(j.collection || 'web_cache') +
         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
         '<small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages' +
@@ -1093,7 +1129,7 @@ async function loadJobs() {
       continue;
     }
     const pct = j.total_chunks ? Math.round(j.done_chunks / j.total_chunks * 100) : (j.state === 'done' ? 100 : 0);
-    d.innerHTML = '<b>' + esc(j.id) + '</b> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
+    d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
       esc(j.collection) + (j.backend ? ' <span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') + (j.rebuild ? ' (rebuild)' : '') + '<br><small>' + esc((j.file || '').split('/').pop()) + '</small>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
       '<small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks' + (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + (j.error ? '<br>ERR: ' + esc(j.error) : '') + '</small>';

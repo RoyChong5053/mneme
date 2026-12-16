@@ -31,7 +31,9 @@ type docRow struct {
 	DocsPath string `json:"docs_path"`
 }
 
-// handleDocuments lists the documents of the vault, newest first.
+// handleDocuments lists the documents of the vault, newest first. The listing
+// is paged: offset/limit slice the ledger and the response carries the total
+// so the dashboard can draw a pager without a second round trip.
 func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
 	limit := 50
@@ -40,7 +42,13 @@ func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	entries := h.eng.ListDocuments(channel, limit)
+	offset := 0
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	entries, total := h.eng.ListDocumentsPaged(channel, offset, limit)
 	rows := make([]docRow, 0, len(entries))
 	for _, e := range entries {
 		rows = append(rows, docRow{DocEntry: e, DocsPath: h.eng.DocsPath(e.Path)})
@@ -51,6 +59,9 @@ func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 		"dir":       h.eng.DocumentsDir(),
 		"dir_rel":   h.eng.DocumentsDirRel(),
 		"count":     len(rows),
+		"total":     total,
+		"offset":    offset,
+		"limit":     limit,
 	})
 }
 

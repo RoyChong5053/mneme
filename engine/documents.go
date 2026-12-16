@@ -672,6 +672,36 @@ func (e *Engine) ListDocuments(channel string, limit int) []DocEntry {
 	return out
 }
 
+// ListDocumentsPaged returns one page of the ledger, newest first, together
+// with the total number of entries after the channel filter. Pagination is
+// over the ledger (an in-memory index), so a huge corpus stays cheap: the
+// walk is the index read, never the files.
+func (e *Engine) ListDocumentsPaged(channel string, offset, limit int) ([]DocEntry, int) {
+	if e.ledger == nil {
+		return []DocEntry{}, 0
+	}
+	entries := e.ledger.Entries()
+	filtered := make([]DocEntry, 0, len(entries))
+	for _, e := range entries {
+		if channel != "" && e.Channel != channel {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	total := len(filtered)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	return filtered[offset:end], total
+}
+
 // DocChannels lists the channels the vault currently holds, with counts.
 func (e *Engine) DocChannels() map[string]int {
 	out := map[string]int{}
