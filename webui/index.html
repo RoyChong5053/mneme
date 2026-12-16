@@ -17,8 +17,8 @@
   <button id="logout-btn" class="icon" onclick="logout()" style="display:none" title="Log out this browser" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
 </header>
 <div class="health-row">
-  <div id="health"><span class="hb wait">not tested</span></div>
-  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Test</span></button>
+  <div id="health"></div>
+  <button onclick="withBusy(this, () => refreshHealth())" title="Probe backends + one-api on demand (no automatic probing)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Check health</span></button>
 </div>
 
 <div class="panel">
@@ -39,8 +39,10 @@
     <div class="field"><label for="s-topk">Top K</label><input type="number" id="s-topk" min="1" max="100"></div>
     <div class="field"><label for="s-thr">Threshold</label><input type="number" id="s-thr" min="0" max="1" step="0.05"></div>
     <div class="field"><label for="s-recall">Rerank recall</label><input type="number" id="s-recall" min="1" max="1000" title="Vector over-fetch fed to the reranker"><span class="hint">Vector over-fetch before rerank</span></div>
-    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label></div>
-    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label></div>
+  </div>
+  <div class="switch-row">
+    <label class="toggle"><input type="checkbox" class="switch" id="s-rerank"> Rerank</label>
+    <label class="toggle"><input type="checkbox" class="switch" id="s-bm25"> BM25 hybrid</label>
   </div>
   <div class="group-title">Limits &amp; embedding</div>
   <div class="form-grid">
@@ -68,7 +70,9 @@
     <div class="field"><label for="s-wtopic">Topic</label><select id="s-wtopic"><option value="general">general</option><option value="news">news</option></select></div>
     <div class="field"><label for="s-wlang">Language</label><input type="text" id="s-wlang" placeholder="e.g. en, zh-CN" title="ISO 639-1 language bias. Empty = provider default"><span class="hint">Empty = provider default</span></div>
     <div class="field"><label for="s-wingest">Ingest</label><input type="number" id="s-wingest" min="0" title="How many results make it into the document. 0 = all of them"><span class="hint">0 = all returned</span></div>
-    <div class="field"><label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label></div>
+  </div>
+  <div class="switch-row">
+    <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
   </div>
 
   <div class="prov-block" hidden data-provider="deepseek">
@@ -187,8 +191,8 @@
   <div class="row">
     <input type="text" id="doc-q" placeholder="search the raw documents… (literal by default)" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')docSearch()">
     <select id="doc-mode" onchange="docSearch()"><option value="literal">literal</option><option value="regex">regex</option></select>
-    <label style="display:inline" title="case sensitive"><input type="checkbox" id="doc-case" onchange="docSearch()"> Aa</label>
-    <label style="display:inline" title="whole word"><input type="checkbox" id="doc-word" onchange="docSearch()"> whole word</label>
+    <label class="check" title="case sensitive"><input type="checkbox" id="doc-case" onchange="docSearch()" aria-label="Match case"> Aa</label>
+    <label class="check" title="whole word"><input type="checkbox" id="doc-word" onchange="docSearch()" aria-label="Match whole word"> whole word</label>
     <select id="doc-channel" onchange="docSearch()"><option value="">all channels</option></select>
     <select id="doc-range" onchange="docSearch()"><option value="">any date</option><option value="1">today</option><option value="7">last 7 days</option><option value="30">last 30 days</option></select>
     <button class="primary" onclick="withBusy(this, () => docSearch())">Search</button>
@@ -230,15 +234,25 @@
   <div id="preview-out"></div>
 </div>
 
-<div class="panel">
-  <div class="panel-head"><h2>Audit log</h2><span class="spacer"></span><button onclick="withBusy(this, () => loadAudit())">Refresh</button></div>
-  <pre id="audit"></pre>
-</div>
 </main>
 
 <aside id="side">
-  <h2 style="display:flex;align-items:center;gap:8px">Jobs <span class="spacer" style="flex:1"></span> <button onclick="withBusy(this, () => clearJobs())" title="Remove finished jobs">Clear</button></h2>
-  <div id="jobs"><div class="empty" style="padding:16px 6px">No jobs yet</div></div>
+  <section class="rail-block">
+    <div class="rail-head">
+      <h2>Jobs</h2>
+      <span class="spacer"></span>
+      <button onclick="withBusy(this, () => clearJobs())" title="Remove finished jobs">Clear</button>
+    </div>
+    <div id="jobs"><div class="empty">No jobs yet</div></div>
+  </section>
+  <section class="rail-block rail-audit">
+    <div class="rail-head">
+      <h2>Audit log</h2>
+      <span class="spacer"></span>
+      <button onclick="withBusy(this, () => loadAudit())">Refresh</button>
+    </div>
+    <pre id="audit"></pre>
+  </section>
 </aside>
 </div>
 <div id="modal" class="modal-back hidden">

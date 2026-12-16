@@ -75,6 +75,7 @@ function toast(msg, kind) {
   const box = document.getElementById('toast');
   const d = document.createElement('div');
   if (kind === 'err') d.className = 'err';
+  else if (kind === 'warn') d.className = 'warn';
   d.textContent = msg;
   box.appendChild(d);
   setTimeout(() => d.remove(), 5000);
@@ -167,7 +168,10 @@ async function refreshHealth() {
 async function loadInfo() {
   try {
     const i = await api('GET', '/api/info', undefined, false, 5000);
-    document.getElementById('ver').textContent = 'v' + i.version + ' · ' + i.commit + ' · up ' + fmtUptime(i.uptime_seconds);
+    // Seven characters is how the SHA is read in a git log; the full 12 only
+    // adds noise next to the product name.
+    document.getElementById('ver').textContent =
+      'v' + i.version + ' · ' + String(i.commit || '').slice(0, 7) + ' · up ' + fmtUptime(i.uptime_seconds);
   } catch (e) { document.getElementById('ver').textContent = ''; }
 }
 
@@ -532,13 +536,24 @@ async function saveSettings() {
     // Saved regardless of backend reachability; a backend that was offline
     // shows up as an advisory warning, not a failed save (failover must stay
     // configurable while qdrant is down).
+    //
+    // #s-status sits inside the Retrieval panel, so on its own it says nothing
+    // when the button that was pressed lives in Web Search. Toast too: it is
+    // the only feedback that is visible from wherever the save was clicked.
     if (res && Array.isArray(res.warnings) && res.warnings.length) {
-      st.textContent = 'saved with warnings: ' + res.warnings.join('; ');
+      const msg = 'Saved with warnings: ' + res.warnings.join('; ');
+      st.textContent = msg;
       st.style.color = 'var(--warn)';
+      toast(msg, 'warn');
     } else {
       st.textContent = 'saved ' + new Date().toLocaleTimeString();
+      toast('Settings saved');
     }
-  } catch (e) { st.textContent = 'save failed: ' + e.message; st.style.color = 'var(--bad)'; }
+  } catch (e) {
+    st.textContent = 'save failed: ' + e.message;
+    st.style.color = 'var(--bad)';
+    toast('Save failed: ' + e.message, 'err');
+  }
 }
 
 /* ---- documents vault ---- */
@@ -879,7 +894,7 @@ async function loadJobs() {
   let jobs = [];
   try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
   const box = document.getElementById('jobs');
-  if (!jobs.length) { box.innerHTML = '<div class="empty" style="padding:16px 6px">No jobs yet</div>'; return; }
+  if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
   box.innerHTML = '';
   for (const j of jobs.slice(0, 15)) {
     const d = document.createElement('div');

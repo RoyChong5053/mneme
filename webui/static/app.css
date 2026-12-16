@@ -73,14 +73,14 @@ a { color: var(--accent); }
   min-width: 0; max-width: 100%; overflow: hidden;
 }
 .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; min-width: 0; }
-.panel-head .sub { font-size: 12px; color: var(--faint); width: 100%; margin-top: -6px; }
-.panel.collections .panel-head h2 { color: var(--info); }
-.panel.websearch .panel-head h2 { color: var(--ok); }
+.panel-head .sub { font-size: 12px; color: var(--muted); width: 100%; margin-top: -6px; }
+/* Panel titles stay the default text colour. Hue is reserved for state
+   (ok/warn/bad/info); painting a title green made it read as "healthy" and
+   collided with the same colour on success badges and finished jobs. */
 .prov { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
 .prov b { color: var(--text); font-weight: 600; }
 .prov-block { border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius); padding: 12px 14px; margin-top: 12px; }
-.prov-title { font-size: 13px; font-weight: 650; color: var(--info); margin-bottom: 8px; }
-.panel.websearch .prov-title { color: var(--ok); }
+.prov-title { font-size: 13px; font-weight: 650; color: var(--text); margin-bottom: 8px; }
 
 /* ---- stats ---- */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 2px 0 14px; }
@@ -139,10 +139,20 @@ input[type=file] { font-size: 13px; color: var(--muted); }
 .field > label { margin: 0; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
 .field > label.toggle { text-transform: none; letter-spacing: normal; font-weight: 400; }
 .field input[type=number], .field select, .field input[type=text] { width: 100%; }
-.field .hint { font-size: 11px; color: var(--faint); }
+.field .hint { font-size: 11px; color: var(--muted); }
 .toggle {
   display: inline-flex; align-items: center; gap: 9px; margin: 0;
   font-size: 13px; color: var(--text); cursor: pointer; min-height: 34px;
+}
+/* Switches get their own row. As cells of .form-grid's auto-fit track they
+   landed in a narrow column with nothing under them, floating away from the
+   field each one actually controls. */
+.switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; margin-top: 10px; }
+/* Inline checkbox filters (search toolbars). Kept as real checkboxes rather
+   than switches: these are momentary filters, not persisted settings. */
+.check {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; min-height: 34px;
+  font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap;
 }
 input.switch {
   appearance: none; -webkit-appearance: none; flex: none; margin: 0;
@@ -255,12 +265,22 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .doc-hit mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; padding: 0 1px; }
 .doc-hit .row { margin-top: 8px; }
 
-/* ---- sidebar jobs ---- */
+/* ---- sidebar: jobs + audit ---- */
+/* A flex column with a definite height so the audit log absorbs whatever the
+   jobs list does not use. The rail used to hold jobs alone, which left the
+   whole lower right of the page empty whenever nothing was running. */
 #side {
-  flex: 0 0 280px; position: sticky; top: 16px; max-height: calc(100vh - 32px);
+  flex: 0 0 300px; position: sticky; top: 16px; height: calc(100vh - 32px);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 14px; overflow-y: auto;
+  padding: 14px; display: flex; flex-direction: column; gap: 16px;
+  min-width: 0; overflow: hidden;
 }
+.rail-block { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.rail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex: none; }
+.rail-head h2 { font-size: 14px; }
+/* Capped so a long job list cannot push the log out of the rail. */
+#jobs { overflow-y: auto; flex: 0 1 auto; max-height: 40%; min-height: 0; }
+.rail-audit { flex: 1 1 0; }
 .job { border: 1px solid var(--border); border-left: 3px solid var(--faint); border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 8px; font-size: 12px; background: var(--surface-2); }
 .job .bar { height: 6px; background: var(--border); border-radius: 3px; margin: 7px 0; overflow: hidden; }
 .job .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
@@ -273,10 +293,13 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .warn { color: var(--warn); font-size: 12px; }
 
 /* ---- audit ---- */
+/* Height comes from the rail: it fills what the jobs list leaves and scrolls
+   inside it. */
 #audit {
   background: var(--bg); color: var(--muted); border: 1px solid var(--border);
   border-radius: var(--radius-sm); font: 12px/1.6 var(--mono); padding: 8px 6px;
-  max-height: 280px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .audit-line { padding: 1px 8px; border-left: 2px solid transparent; }
 .audit-line:hover { background: var(--surface-2); }
@@ -292,6 +315,7 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
   box-shadow: var(--shadow); animation: toast-in .18s ease;
 }
 #toast div.err { border-color: rgba(242, 113, 113, .6); border-left-color: var(--bad); background: #2a1b1e; }
+#toast div.warn { border-color: rgba(229, 171, 61, .6); border-left-color: var(--warn); background: #2a2418; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- modal / login ---- */
@@ -351,7 +375,14 @@ mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; 
 /* --- mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
   #layout { flex-direction: column; }
-  #side { flex: 0 0 auto; position: static; width: 100%; max-height: none; order: -1; }
+  /* Last, not first: the rail now carries the audit log as well as jobs, and
+     stacking it on top would push the whole console below the fold. Jobs are
+     still reachable — submitting one scrolls here and toasts. */
+  #side { flex: 0 0 auto; position: static; width: 100%; height: auto; max-height: none; order: 99; }
+  /* Stacked, there is no viewport height for the log to absorb. */
+  .rail-audit { flex: none; }
+  #jobs { max-height: none; }
+  #audit { max-height: 40vh; }
 }
 @media (max-width: 640px) {
   #layout { padding: 10px; gap: 12px; }
