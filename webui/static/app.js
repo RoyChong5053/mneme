@@ -210,6 +210,7 @@ async function loadPage(p) {
   if (p === 'documents') await loadDocs();
   else if (isSettings) await loadSettings();
   else if (p === 'logs') await loadAudit();
+  else if (p === 'jobs') loadJobs();
 }
 addEventListener('hashchange', route);
 
@@ -223,12 +224,28 @@ function renderCollectionsLoading() {
   if (tb.childElementCount) return; // keep existing rows while refreshing
   tb.innerHTML = '<tr><td colspan="8" aria-busy="true"><span class="skel" style="width:92%"></span><span class="skel" style="width:78%"></span><span class="skel" style="width:85%"></span><span class="skel" style="width:60%"></span></td></tr>';
 }
+function detailFlagsHTML(c) {
+  return (c.exists ? '<b>' + fmtNum(c.chunk_count) + '</b> chunks' : '<b>ORPHAN</b> (no vectors)') +
+    ' | chunk <b>' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + '</b>' +
+    ' | model <b>' + esc(c.embed_model || '?') + '</b>' + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
+    ' | sha <b>' + esc((c.source_sha256 || '?').slice(0, 16)) + '</b>' +
+    ' | created ' + esc(c.created_at || '?');
+}
+function syncDetail(c) {
+  if (!c) return;
+  document.getElementById('d-name').textContent = c.name;
+  document.getElementById('d-flags').innerHTML = detailFlagsHTML(c);
+  const be = c.backend || '?';
+  document.getElementById('f-backend-ro').innerHTML = '<span class="badge ' + (be === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(be) + '</span>';
+}
 async function refreshCollections() {
   const tb = document.querySelector('#tbl tbody');
   let cols;
   try { cols = await api('GET', '/api/collections', undefined, false, 8000); }
   catch (e) { tb.innerHTML = '<tr><td colspan="8" class="dim">collections unavailable: ' + esc(e.message) + '</td></tr>'; return; }
   colsCache = cols;
+  // Keep an open detail panel honest after a save/delete/index finishes.
+  if (cur) syncDetail(cols.find(c => c.name === cur));
   document.getElementById('col-list').innerHTML = cols.map(c => '<option value="' + esc(c.name) + '">').join('');
   tb.innerHTML = '';
   document.getElementById('col-count').textContent = cols.length + ' total · ' + cols.filter(c => c.exists).length + ' present';
@@ -291,34 +308,47 @@ async function newCollection() {
 function openDetail() {
   const d = document.getElementById('detail');
   d.classList.add('open');
-  // The detail opens as a panel under the collections table: bring it into
-  // view without jumping the table itself out of sight.
   d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 function closeDetail() {
   document.getElementById('detail').classList.remove('open');
+  cur = null;
+  for (const tr of document.querySelectorAll('#tbl tbody tr')) tr.classList.remove('sel');
+}
+function detailTab(tab) {
+  for (const b of document.querySelectorAll('#detail .tab')) {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const p of document.querySelectorAll('#detail .tab-pane')) {
+    p.classList.toggle('active', p.dataset.pane === tab);
+  }
 }
 async function select(name) {
+  let c;
+  try { c = await api('GET', '/api/collections/' + encodeURIComponent(name)); }
+  catch (e) { toast('could not load collection: ' + e.message, 'err'); return; }
   cur = name;
-  const c = await api('GET', '/api/collections/' + encodeURIComponent(name));
   openDetail();
-  document.getElementById('d-name').textContent = c.name;
-  document.getElementById('d-flags').innerHTML =
-    (c.exists ? '<b>' + fmtNum(c.chunk_count) + '</b> chunks' : '<b>ORPHAN</b> (no vectors)') +
-    ' | chunk <b>' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + '</b>' +
-    ' | model <b>' + esc(c.embed_model || '?') + '</b>' + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
-    ' | sha <b>' + esc((c.source_sha256 || '?').slice(0, 16)) + '</b>' +
-    ' | created ' + esc(c.created_at || '?');
+  syncDetail(c);
   document.getElementById('f-display').value = c.display_name || '';
   document.getElementById('f-desc').value = c.description || '';
   document.getElementById('f-tags').value = (c.tags || []).join(', ');
   document.getElementById('f-consumers').value = (c.consumers || []).join(', ');
   document.getElementById('f-enabled').checked = !!c.enabled;
-  const be = c.backend || '?';
-  document.getElementById('f-backend-ro').innerHTML = '<span class="badge ' + (be === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(be) + '</span> <small class="dim">fixed — re-Vectorize into the other backend to move</small>';
   document.getElementById('results').innerHTML = '';
   document.getElementById('killed').innerHTML = '';
-  load();
+  document.getElementById('mc-out').innerHTML = '';
+  document.getElementById('vd-out').innerHTML = '';
+  document.getElementById('tag-out').innerHTML = '';
+  detailTab('overview');
+  // highlight selected row
+  for (const tr of document.querySelectorAll('#tbl tbody tr')) tr.classList.remove('sel');
+  for (const tr of document.querySelectorAll('#tbl tbody tr')) {
+    const cell = tr.querySelector('.cname');
+    if (cell && cell.textContent === name) tr.classList.add('sel');
+  }
 }
 async function saveMeta() {
   try {
@@ -329,14 +359,16 @@ async function saveMeta() {
       consumers: csv(document.getElementById('f-consumers').value),
       enabled: document.getElementById('f-enabled').checked
     });
-    load();
+    toast('Collection details saved');
+    await load();
   } catch (e) { toast('save failed: ' + e.message, 'err'); }
 }
 async function backfill() {
   try {
     const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/backfill', {});
-    toast('backfilled: ' + JSON.stringify(r.payload));
-  } catch (e) { toast('backfill failed: ' + e.message, 'err'); }
+    const p = r.payload || {};
+    toast('Metadata payload refreshed' + (p.source_file ? ' for ' + String(p.source_file).split('/').pop() : ''));
+  } catch (e) { toast('metadata rebuild failed: ' + e.message, 'err'); }
 }
 async function delCol() {
   const ok = await modal({
@@ -376,8 +408,22 @@ async function testRecall() {
         + (x.source ? '<span class="dim">' + esc(x.source) + (x.chunk_index ? '#' + x.chunk_index : '') + '</span>' : '')
         + (x.tags && x.tags.length ? '<span class="badge">' + esc(x.tags.join(', ')) + '</span>' : '')
         + '</div><div class="scorebar"><i style="width:' + pct + '%"></i></div>';
-      d.innerHTML = head + esc(x.text || '')
-        + (x.id ? ' <button data-id="' + esc(x.id) + '" onclick="mcFill(this.dataset.id)">use</button>' : '');
+      d.innerHTML = head + esc(x.text || '');
+      if (x.id) {
+        d.dataset.cardId = x.id;
+        const acts = document.createElement('div');
+        acts.className = 'row result-actions';
+        const be = document.createElement('button');
+        be.textContent = 'Edit card';
+        be.title = 'Open this card in the Memory cards tab';
+        be.onclick = () => mcFill(x.id);
+        const bd = document.createElement('button');
+        bd.className = 'danger';
+        bd.textContent = 'Delete card';
+        bd.onclick = () => withBusy(bd, () => deleteCard(x.id));
+        acts.appendChild(be); acts.appendChild(bd);
+        d.appendChild(acts);
+      }
       box.appendChild(d);
     }
     if (r.killed && r.killed.length) {
@@ -394,7 +440,23 @@ async function testRecall() {
     }
   } catch (e) { box.textContent = 'search failed: ' + e.message; }
 }
-function mcFill(id) { document.getElementById('mc-id').value = id; mcGet(); }
+function mcFill(id) {
+  document.getElementById('mc-id').value = id;
+  detailTab('cards');
+  mcGet();
+}
+async function deleteCard(id) {
+  const ok = await modal({title: 'Delete card', body: 'Delete card <b>' + esc(id) + '</b> from <b>' + esc(cur) + '</b>?', okLabel: 'Delete', danger: true});
+  if (!ok) return;
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/delete-cards', {ids: [id]});
+    toast('Deleted ' + (r.deleted ?? 1) + ' card');
+    document.querySelectorAll('#results .result-card').forEach(card => {
+      if (card.dataset.cardId === id) card.remove();
+    });
+    await load();
+  } catch (e) { toast('delete failed: ' + e.message, 'err'); }
+}
 async function mcGet() {
   const id = document.getElementById('mc-id').value.trim();
   if (!id || !cur) return;
@@ -411,26 +473,24 @@ async function mcGet() {
 async function mcDelete() {
   const id = document.getElementById('mc-id').value.trim();
   if (!id || !cur) return;
-  const ok = await modal({title: 'Delete card', body: 'Delete card <b>' + esc(id) + '</b> from <b>' + esc(cur) + '</b>?', okLabel: 'Delete', danger: true});
-  if (!ok) return;
-  try {
-    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/delete-cards', {ids: [id]});
-    toast('deleted: ' + r.deleted);
-    load();
-  } catch (e) { toast('delete failed: ' + e.message, 'err'); }
+  await deleteCard(id);
+  document.getElementById('mc-id').value = '';
+  document.getElementById('mc-out').innerHTML = '';
+  document.getElementById('mc-new').value = '';
 }
 async function mcUpdate() {
   const id = document.getElementById('mc-id').value.trim();
   const txt = document.getElementById('mc-new').value;
   if (!id || !txt.trim() || !cur) { toast('need ID + replacement text', 'err'); return; }
   try {
+    const dry = document.getElementById('mc-dry').checked;
     const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/update', {
       ids: [id], new_text: txt,
       metadata: {tags: document.getElementById('mc-tags').value},
-      dry_run: document.getElementById('mc-dry').checked
+      dry_run: dry
     });
-    toast('updated: deleted=' + r.deleted + ' indexed=' + r.chunks_indexed);
-    load();
+    toast((dry ? 'Dry run: would update ' : 'Updated: ') + 'deleted=' + r.deleted + ', indexed=' + r.chunks_indexed);
+    if (!dry) await load();
   } catch (e) { toast('update failed: ' + e.message, 'err'); }
 }
 async function vdRun() {
@@ -653,7 +713,35 @@ function loadProviderFields(s) {
     }
   }
 }
+// Validate the numeric settings before building the payload so a blank or
+// out-of-range field can never silently turn into a default or NaN.
+function validateSettings() {
+  const rules = [
+    ['s-topk', 'Top K', 1, 100, true],
+    ['s-thr', 'Threshold', 0, 1, false],
+    ['s-recall', 'Rerank recall', 1, 1000, true],
+    ['s-qmax', 'Query max chars', 0, 1e9, true],
+    ['s-dmax', 'Doc max chars', 0, 1e9, true],
+    ['s-ebatch', 'Embed batch', 0, 128, true],
+    ['s-wcount', 'Search results', 0, 50, true],
+    ['s-wfresh', 'Freshness days', 0, 36500, true],
+    ['s-wingest', 'Ingest count', 0, 50, true]
+  ];
+  for (const [id, label, min, max, int] of rules) {
+    const el = document.getElementById(id);
+    const raw = el.value.trim();
+    const v = Number(raw);
+    if (raw === '' || !Number.isFinite(v) || (int && !Number.isInteger(v)) || v < min || v > max) {
+      toast(label + ' must be ' + (int ? 'a whole number' : 'a number') + ' between ' + min + ' and ' + max, 'err');
+      el.focus();
+      el.select();
+      return false;
+    }
+  }
+  return true;
+}
 async function saveSettings() {
+  if (!validateSettings()) return;
   const st = document.getElementById('s-status');
   st.textContent = 'saving…';
   st.style.color = '';
@@ -707,17 +795,27 @@ function settingsDiff() {
   return Object.keys(cur).filter(k => JSON.stringify(cur[k]) !== JSON.stringify(now[k]));
 }
 
+const WEBSEARCH_KEYS = new Set([
+  'default_search_provider', 'default_search_count', 'default_search_freshness_days',
+  'default_search_topic', 'default_search_lang', 'default_search_store', 'default_search_ingest',
+  'deepseek_max_count', 'tavily_search_depth', 'tavily_country', 'firecrawl_country',
+  'firecrawl_location', 'searxng_language', 'searxng_categories', 'searxng_safesearch', 'searxng_engines'
+]);
 function updateSaveBar() {
   const bar = document.getElementById('savebar');
   const changed = settingsDiff();
   if (!changed.length) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
-  // Names, not just a count: with two panels feeding one payload it is not
-  // obvious which field you actually touched.
+  // Retrieval and Web Search share one payload. Say where the changes live so
+  // an edit on the other page is never saved blind.
+  const onWeb = changed.filter(k => WEBSEARCH_KEYS.has(k)).length;
+  const onRet = changed.length - onWeb;
+  const where = onWeb && onRet ? ' (' + onRet + ' in Retrieval, ' + onWeb + ' in Web Search)'
+    : onWeb ? ' in Web Search' : ' in Retrieval';
   const shown = changed.slice(0, 3).map(k => '<code>' + esc(k) + '</code>').join(', ');
   const rest = changed.length > 3 ? ' +' + (changed.length - 3) + ' more' : '';
   document.getElementById('savebar-msg').innerHTML =
-    '<b>' + changed.length + '</b> unsaved ' + (changed.length === 1 ? 'change' : 'changes') + ': ' + shown + rest;
+    '<b>' + changed.length + '</b> unsaved ' + (changed.length === 1 ? 'change' : 'changes') + where + ': ' + shown + rest;
 }
 
 function discardSettings() {
@@ -729,8 +827,8 @@ function discardSettings() {
 // One listener for the whole form: the settings fields live in two panels and
 // a third of them are inside conditionally shown provider blocks.
 let saveBarPending = false;
-document.addEventListener('input', e => { if (e.target.closest('#sec-retrieval, #sec-websearch')) queueSaveBar(); });
-document.addEventListener('change', e => { if (e.target.closest('#sec-retrieval, #sec-websearch')) queueSaveBar(); });
+document.addEventListener('input', e => { if (e.target.closest('#page-retrieval, #page-websearch')) queueSaveBar(); });
+document.addEventListener('change', e => { if (e.target.closest('#page-retrieval, #page-websearch')) queueSaveBar(); });
 function queueSaveBar() {
   if (saveBarPending) return;
   saveBarPending = true;
@@ -1040,16 +1138,22 @@ async function upload() {
 
 function openIndex(path, autoPreview) {
   ipFile = path;
-  document.getElementById('index-panel').style.display = 'block';
+  document.getElementById('index-panel').classList.add('open');
+  document.getElementById('index-back').classList.remove('hidden');
   document.getElementById('ip-file').textContent = path;
   document.getElementById('preview-out').innerHTML = '';
-  // suggest collection from filename
+  document.getElementById('ip-warn').textContent = '';
+  // Suggest a collection from this document's filename; always reset so the
+  // previous document's target does not silently carry over.
   const base = path.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
-  const colInp = document.getElementById('ip-col');
-  if (!colInp.value) colInp.value = base;
+  document.getElementById('ip-col').value = base;
+  document.getElementById('ip-mode').value = 'append';
   updateWarn();
   if (autoPreview) preview();
-  document.getElementById('index-panel').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+function closeIndex() {
+  document.getElementById('index-panel').classList.remove('open');
+  document.getElementById('index-back').classList.add('hidden');
 }
 function updateWarn() {
   const col = document.getElementById('ip-col').value.trim();
@@ -1098,6 +1202,7 @@ async function submitIndex() {
       strategy: document.getElementById('ip-strategy').value,
       mode: document.getElementById('ip-mode').value
     });
+    closeIndex();
     loadJobs();
     // The job's home is now a page: go there and watch it run.
     location.hash = '#/jobs';
@@ -1107,7 +1212,10 @@ async function submitIndex() {
 
 /* ---- jobs page ---- */
 async function clearJobs() {
-  try { await api('POST', '/api/jobs/clear'); } catch (e) { return; }
+  const ok = await modal({title: 'Clear finished jobs', body: 'Remove all finished jobs from the list? Running and queued jobs are kept.', okLabel: 'Clear', danger: true});
+  if (!ok) return;
+  try { await api('POST', '/api/jobs/clear'); } catch (e) { toast('clear failed: ' + e.message, 'err'); return; }
+  toast('Finished jobs cleared');
   loadJobs();
 }
 // Badge on the Jobs nav item: hidden when idle, a count when work is active,
@@ -1122,33 +1230,41 @@ function updateJobBadge(jobs) {
   badge.textContent = active;
   badge.title = running + ' running · ' + queued + ' queued';
   badge.classList.toggle('pulse', running > 0);
+  // When the last active job finishes, refresh whatever page is on screen so
+  // new chunks and indexed documents show up without a manual Refresh.
+  if (jobsPrevActive && !active) refreshCurrentPage();
+  jobsPrevActive = active;
 }
-async function loadJobs() {
-  let jobs = [];
-  try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
-  // The nav badge is the console's ambient "is it alive" signal now that the
-  // jobs rail is gone: it counts active work and breathes while a job runs,
-  // so a vectorize burst is visible from any page.
-  updateJobBadge(jobs);
+let jobsPrevActive = 0, jobsCache = [];
+function fmtJobTime(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  return isNaN(d) ? s : d.toLocaleTimeString();
+}
+function renderJobs() {
   const box = document.getElementById('jobs');
-  if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
+  const filter = (document.getElementById('job-filter') || {}).value || '';
+  const jobs = jobsCache.filter(j => !filter ? true
+    : filter === 'active' ? (j.state === 'running' || j.state === 'queued')
+    : j.state === filter);
+  if (!jobsCache.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
+  if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs match this filter</div>'; return; }
   box.innerHTML = '';
   for (const j of jobs.slice(0, 50)) {
     const d = document.createElement('div');
     d.className = 'job ' + (j.state === 'done' ? 'done' : j.state === 'error' ? 'error' : '');
-    // A running job's dot breathes so "the indexer is alive" reads at a
-    // glance; queued/done/error stay static.
     const dot = j.state === 'running' ? 'run' : j.state === 'queued' ? 'queued' : j.state === 'done' ? 'done' : 'error';
     const dotHtml = '<span class="job-dot ' + dot + '" title="' + esc(j.state) + '"></span>';
+    const times = '<small>' + esc(j.created_at ? 'started ' + fmtJobTime(j.created_at) : '')
+      + (j.finished_at ? ' · finished ' + fmtJobTime(j.finished_at) : '') + '</small>';
     if (j.kind === 'web') {
-      // A web filing: the pages of one search, landing one by one.
       const pct = j.pages_total ? Math.round(j.pages_done / j.pages_total * 100) : (j.state === 'done' ? 100 : 0);
       d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> <span class="badge b-on">web</span> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
         esc(j.label || '(web search)') + ' → ' + esc(j.collection || 'web_cache') +
         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-        '<small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages' +
+        '<small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages (' + pct + '%)' +
         (j.chunks ? ' · ' + j.chunks + ' chunks' : '') +
-        (j.error ? '<br>ERR: ' + esc(j.error) : '') + '</small>';
+        (j.error ? '<br><span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</small> ' + times;
       box.appendChild(d);
       continue;
     }
@@ -1156,21 +1272,53 @@ async function loadJobs() {
     d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
       esc(j.collection) + (j.backend ? ' <span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') + (j.rebuild ? ' (rebuild)' : '') + '<br><small>' + esc((j.file || '').split('/').pop()) + '</small>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-      '<small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks' + (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + (j.error ? '<br>ERR: ' + esc(j.error) : '') + '</small>';
+      '<small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks (' + pct + '%)' + (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + (j.error ? '<br><span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</small> ' + times;
     box.appendChild(d);
   }
 }
+async function loadJobs() {
+  let jobs = [];
+  try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
+  jobsCache = jobs;
+  updateJobBadge(jobs);
+  renderJobs();
+}
+// Current page's data was fetched on first visit; force it to reload after a
+// job completes (or when the user explicitly asks from the top bar).
+function refreshCurrentPage() {
+  const p = (location.hash.match(/^#\/([a-z-]+)/) || [])[1] || 'collections';
+  if (p === 'collections') refreshCollections();
+  else if (p === 'documents') loadDocs();
+  else if (p === 'logs') loadAudit();
+}
 
+let auditLines = [];
+function renderAudit() {
+  const el = document.getElementById('audit');
+  const level = (document.getElementById('log-level') || {}).value || '';
+  const needle = ((document.getElementById('log-filter') || {}).value || '').trim().toLowerCase();
+  const lines = auditLines.filter(ln => {
+    if (level === 'error' && !/\berror\b/i.test(ln)) return false;
+    if (needle && !ln.toLowerCase().includes(needle)) return false;
+    return true;
+  });
+  if (!lines.length) {
+    el.innerHTML = '<div class="audit-line dim">' + (auditLines.length ? 'no lines match the filter' : 'no log lines') + '</div>';
+    return;
+  }
+  el.innerHTML = lines.map(ln => {
+    const isErr = /\berror\b/i.test(ln);
+    const h = esc(ln).replace(/\bok\b/g, '<span class="a-ok">ok</span>').replace(/\berror\b/gi, '<span class="a-err">error</span>');
+    return '<div class="audit-line' + (isErr ? ' err' : '') + '">' + (h || ' ') + '</div>';
+  }).join('');
+  const follow = (document.getElementById('log-follow') || {}).checked;
+  if (follow) el.scrollTop = el.scrollHeight;
+}
 async function loadAudit() {
   try {
     const j = await api('GET', '/api/audit?lines=200', undefined, false, 5000);
-    const el = document.getElementById('audit');
-    el.innerHTML = (j.log || '').split('\n').map(ln => {
-      const isErr = /\berror\b/i.test(ln);
-      const h = esc(ln).replace(/\bok\b/g, '<span class="a-ok">ok</span>').replace(/\berror\b/gi, '<span class="a-err">error</span>');
-      return '<div class="audit-line' + (isErr ? ' err' : '') + '">' + (h || ' ') + '</div>';
-    }).join('');
-    el.scrollTop = el.scrollHeight;
+    auditLines = (j.log || '').split('\n');
+    renderAudit();
   } catch (e) { document.getElementById('audit').textContent = 'audit unavailable: ' + e.message; }
 }
 
@@ -1204,9 +1352,15 @@ document.getElementById('login-user').addEventListener('keydown', e => { if (e.k
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!document.getElementById('modal').classList.contains('hidden')) return;
-  if (!document.getElementById('doc-modal').classList.contains('hidden')) return;
+  if (!document.getElementById('doc-modal').classList.contains('hidden')) { closeDoc(); return; }
+  if (document.getElementById('index-panel').classList.contains('open')) { closeIndex(); return; }
   closeDetail();
 });
 
 boot();
-setInterval(() => { if (!document.hidden && document.getElementById('login-back').classList.contains('hidden')) loadJobs(); }, 5000);
+setInterval(() => {
+  if (document.hidden || !document.getElementById('login-back').classList.contains('hidden')) return;
+  loadJobs();
+  // Logs auto-follow while the page is visible and Follow is on.
+  if (location.hash === '#/logs' && document.getElementById('log-follow').checked) loadAudit();
+}, 5000);

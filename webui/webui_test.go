@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +55,36 @@ func TestServesStaticAssets(t *testing.T) {
 	// Everything used to be inline; a leftover block would shadow the files.
 	if strings.Contains(body, "<style>") || strings.Contains(body, "<script>") {
 		t.Error("index page still carries an inline <style> or <script> block")
+	}
+}
+
+// The unsaved-settings bar spans both settings pages, so it must live outside
+// the page sections, and the input listeners must target the real page ids
+// (the old #sec-* ids silently disabled the bar and the unload warning).
+func TestUnsavedSettingsBarIsGlobalAndWired(t *testing.T) {
+	html, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	if !strings.Contains(page, `id="savebar"`) {
+		t.Fatal("index.html is missing #savebar")
+	}
+	if strings.Index(page, `id="savebar"`) < strings.Index(page, "</main>") {
+		t.Error("#savebar must sit outside <main> so it is not hidden with a single page section")
+	}
+	script := string(js)
+	if strings.Contains(script, "#sec-retrieval") || strings.Contains(script, "#sec-websearch") {
+		t.Error("app.js still listens for removed #sec-* page ids")
+	}
+	for _, want := range []string{"#page-retrieval", "#page-websearch"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("app.js no longer references %s", want)
+		}
 	}
 }
 
