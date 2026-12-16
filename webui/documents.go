@@ -187,8 +187,12 @@ func (h *Handler) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("read upload: %w", err))
 		return
 	}
-	if looksBinaryData(data) {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("binary files are not filed"))
+	// The vault files UTF-8 text and nothing else. A file in another encoding
+	// is refused here rather than converted: the refusal says what the bytes
+	// are and which command would fix them, so the sender keeps the original
+	// and the vault keeps bodies that match the files that produced them.
+	if kind := engine.ClassifyText(data); kind != engine.TextUTF8 {
+		writeErr(w, http.StatusBadRequest, engine.Refusal(name, kind))
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(name))
@@ -241,18 +245,4 @@ func intParam(v string, def int) int {
 // readAllLimited reads at most limit bytes.
 func readAllLimited(r io.Reader, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, limit+1))
-}
-
-// looksBinaryData reports whether a buffer looks like a binary file.
-func looksBinaryData(data []byte) bool {
-	limit := len(data)
-	if limit > 8000 {
-		limit = 8000
-	}
-	for i := 0; i < limit; i++ {
-		if data[i] == 0 {
-			return true
-		}
-	}
-	return false
 }

@@ -3,11 +3,13 @@ package webui
 import (
 	"encoding/json"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/RoyChong5053/rag-mcp-server/engine"
 	"github.com/RoyChong5053/rag-mcp-server/settings"
@@ -149,6 +151,103 @@ func TestDocumentUploadFilesIntoTheVault(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(eng.DocumentsDir(), filepath.FromSlash(resp.Path))); err != nil {
 		t.Fatalf("the document was not written: %v", err)
 	}
+}
+
+// An upload that is not UTF-8 is refused with the reason and the command that
+// would fix it. A UTF-16 book saved by Windows used to come back as
+// "binary files are not filed", which described neither the cause nor the fix.
+func TestDocumentUploadRefusesNonUTF8WithAReason(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	tests := []struct {
+		name string
+		data []byte
+		want []string
+	}{
+		{
+			"book.txt",
+			append([]byte{0xFF, 0xFE}, utf16LE("不焦虑了\r\n第一章\r\n")...),
+			[]string{"not UTF-8", "UTF-16LE", "iconv -f UTF-16LE -t UTF-8"},
+		},
+		{
+			"note.txt",
+			[]byte{0xC4, 0xE3, 0xBA, 0xC3, 0x0D, 0x0A}, // 你好 in GBK
+			[]string{"not valid UTF-8", "iconv -f GB18030 -t UTF-8"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(listVault(t, eng))
+			rec := httptest.NewRecorder()
+			h.handleDocumentUpload(rec, uploadRequest(t, tc.name, tc.data))
+			if rec.Code != 400 {
+				t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(resp.Error, want) {
+					t.Errorf("error is missing %q: %s", want, resp.Error)
+				}
+			}
+			if after := len(listVault(t, eng)); after != before {
+				t.Errorf("a refused upload must not reach the vault: %d -> %d", before, after)
+			}
+		})
+	}
+}
+
+// A UTF-8 upload is filed as before; the gate only refuses what it should.
+func TestDocumentUploadAcceptsUTF8(t *testing.T) {
+	h, _ := newDocumentHandler(t)
+	rec := httptest.NewRecorder()
+	h.handleDocumentUpload(rec, uploadRequest(t, "chapter.txt", []byte("第一章\r\n不焦虑了\r\n")))
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// uploadRequest builds the multipart body the dashboard sends.
+func uploadRequest(t *testing.T, name string, data []byte) *http.Request {
+	t.Helper()
+	var buf strings.Builder
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents/upload", strings.NewReader(buf.String()))
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+// listVault returns the documents currently filed, so a test can prove a
+// refusal left nothing behind.
+func listVault(t *testing.T, eng *engine.Engine) []string {
+	t.Helper()
+	entries := eng.ListDocuments("", 1000)
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Path)
+	}
+	return out
+}
+
+// utf16LE encodes s as UTF-16LE without a BOM.
+func utf16LE(s string) []byte {
+	units := utf16.Encode([]rune(s))
+	out := make([]byte, 0, len(units)*2)
+	for _, u := range units {
+		out = append(out, byte(u), byte(u>>8))
+	}
+	return out
 }
 
 // The download endpoint streams the vault file byte for byte (front-matter

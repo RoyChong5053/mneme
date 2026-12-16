@@ -140,8 +140,10 @@ func (e *Engine) importOneFile(path string, channel string, collection string, r
 	if err != nil {
 		return "", err
 	}
-	if looksBinary(data) {
-		return "", fmt.Errorf("binary file")
+	// Same gate as the upload endpoint, same wording: one rule about what the
+	// vault accepts, stated the same way wherever it is enforced.
+	if kind := ClassifyText(data); kind != TextUTF8 {
+		return "", Refusal(filepath.Base(path), kind)
 	}
 	text := string(data)
 	title := strings.TrimSpace(filepath.Base(path))
@@ -182,18 +184,4 @@ func (e *Engine) importOneFile(path string, channel string, collection string, r
 		res.Indexed++
 	}
 	return file.Rel, nil
-}
-
-// looksBinary reports whether a buffer looks like a binary file.
-func looksBinary(data []byte) bool {
-	limit := len(data)
-	if limit > 8000 {
-		limit = 8000
-	}
-	for i := 0; i < limit; i++ {
-		if data[i] == 0 {
-			return true
-		}
-	}
-	return false
 }

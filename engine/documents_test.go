@@ -281,3 +281,32 @@ func TestImportDocuments(t *testing.T) {
 		t.Fatalf("expected the second import to skip both, got imported=%d skipped=%d", res2.Imported, res2.Skipped)
 	}
 }
+
+// The import path and the upload path enforce one rule with one wording, so a
+// folder full of Windows-saved books reports why each one was left out.
+func TestImportDocumentsRefusesNonUTF8WithAReason(t *testing.T) {
+	e := newVaultEngine(t)
+	src := t.TempDir()
+	write := func(name string, data []byte) {
+		if err := os.WriteFile(filepath.Join(src, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("good.md", []byte("# One\n\nthe first document"))
+	write("book.txt", withBOM(utf16Bytes("不焦虑了\r\n第一章\r\n", false), false))
+	write("note.txt", []byte{0xC4, 0xE3, 0xBA, 0xC3}) // 你好 in GBK
+
+	res, err := e.ImportDocuments(src, "import", "", false, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Imported != 1 || res.Failed != 2 {
+		t.Fatalf("expected 1 imported and 2 failed, got imported=%d failed=%d", res.Imported, res.Failed)
+	}
+	joined := strings.Join(res.Errors, "\n")
+	for _, want := range []string{"book.txt", "UTF-16LE", "note.txt", "not valid UTF-8"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the import report is missing %q:\n%s", want, joined)
+		}
+	}
+}
