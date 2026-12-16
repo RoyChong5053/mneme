@@ -485,12 +485,89 @@ function ensureOption(id, value) {
   o.textContent = value + ' (unlisted)';
   sel.appendChild(o);
 }
+/* Provider-specific options.
+ *
+ * One entry per provider, rendered into the page once at load and then shown
+ * or hidden as before -- re-rendering on switch would throw away whatever the
+ * user typed into the provider they just left, and every provider's fields
+ * are sent on every save regardless of which one is selected.
+ *
+ * read/load carry the coercion the hand-written version had. They differ per
+ * field on purpose (0 vs empty, ?? vs ||) and normalising them here would
+ * silently change what gets stored.
+ */
+const PROV_FIELDS = {
+  deepseek: [
+    { id: 's-ds-max', key: 'deepseek_max_count', label: 'Max count', type: 'number', min: 0, max: 50,
+      hint: '0 = 50', title: 'DeepSeek result cap (1-50). 0 = 50', narrow: true,
+      read: el => +el.value || 0, load: v => v ?? 50 }
+  ],
+  tavily: [
+    { id: 's-tv-depth', key: 'tavily_search_depth', label: 'Depth', type: 'select',
+      options: [['basic', 'basic (1 credit)'], ['advanced', 'advanced (2 credits)'], ['fast', 'fast']],
+      read: el => el.value, load: v => v || 'basic' },
+    { id: 's-tv-country', key: 'tavily_country', label: 'Country', type: 'text', placeholder: 'MY',
+      title: 'Only used with topic=general',
+      read: el => el.value.trim(), load: v => v || '' }
+  ],
+  firecrawl: [
+    { id: 's-fc-country', key: 'firecrawl_country', label: 'Country', type: 'text', placeholder: 'MY',
+      title: 'ISO 3166-1 alpha-2',
+      read: el => el.value.trim(), load: v => v ?? '' },
+    { id: 's-fc-location', key: 'firecrawl_location', label: 'Location', type: 'text',
+      placeholder: 'Kuala Lumpur',
+      read: el => el.value.trim(), load: v => v || '' }
+  ],
+  searxng: [
+    { id: 's-sx-lang', key: 'searxng_language', label: 'Language', type: 'text', placeholder: 'e.g. en',
+      title: 'Empty = use the common lang above',
+      read: el => el.value.trim(), load: v => v || '' },
+    { id: 's-sx-cats', key: 'searxng_categories', label: 'Categories', type: 'text',
+      placeholder: 'general',
+      read: el => el.value.trim(), load: v => v ?? 'general' },
+    { id: 's-sx-safe', key: 'searxng_safesearch', label: 'Safesearch', type: 'select',
+      options: [['0', '0 off'], ['1', '1 moderate'], ['2', '2 strict']],
+      read: el => +el.value, load: v => String(v ?? 0) },
+    { id: 's-sx-engines', key: 'searxng_engines', label: 'Engines', type: 'text',
+      placeholder: 'bing,brave (empty = all)',
+      read: el => el.value.split(',').map(v => v.trim()).filter(Boolean),
+      load: v => (v || []).join(',') }
+  ]
+};
+
+function provFieldHTML(f) {
+  const title = f.title ? ' title="' + esc(f.title) + '"' : '';
+  let control;
+  if (f.type === 'select') {
+    control = '<select id="' + f.id + '"' + title + '>' +
+      f.options.map(([v, t]) => '<option value="' + esc(v) + '">' + esc(t) + '</option>').join('') +
+      '</select>';
+  } else if (f.type === 'number') {
+    control = '<input type="number" id="' + f.id + '" min="' + f.min + '" max="' + f.max + '"' + title + '>';
+  } else {
+    control = '<input type="text" id="' + f.id + '"' +
+      (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + title + '>';
+  }
+  const hint = f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '';
+  return '<div class="field' + (f.narrow ? ' narrow' : '') + '">' +
+    '<label for="' + f.id + '">' + esc(f.label) + '</label>' + control + hint + '</div>';
+}
+
+function buildProviderBlocks() {
+  document.getElementById('prov-blocks').innerHTML = Object.entries(PROV_FIELDS).map(([name, fields]) =>
+    '<div class="prov-block" hidden data-provider="' + esc(name) + '">' +
+    '<div class="prov-title">' + esc(name) + '</div>' +
+    '<div class="form-grid">' + fields.map(provFieldHTML).join('') + '</div></div>').join('');
+}
+
 function updateProviderBlocks() {
   const v = document.getElementById('s-wprovider').value;
   document.querySelectorAll('.prov-block[data-provider]').forEach(b => { b.hidden = b.dataset.provider !== v; });
 }
 async function loadSettings() {
   const st = document.getElementById('s-status');
+  // Before the fetch: a failed load still has to leave a usable form.
+  buildProviderBlocks();
   let s;
   try { s = await api('GET', '/api/settings'); } catch (e) { st.textContent = 'settings failed: ' + e.message; return; }
   fillColSelect('s-col-qdrant', 'vectra', '(search all enabled)');
@@ -516,15 +593,7 @@ async function loadSettings() {
   document.getElementById('s-wlang').value = s.default_search_lang || '';
   document.getElementById('s-wstore').checked = s.default_search_store !== false;
   document.getElementById('s-wingest').value = s.default_search_ingest ?? 0;
-  document.getElementById('s-ds-max').value = s.deepseek_max_count ?? 50;
-  document.getElementById('s-tv-depth').value = s.tavily_search_depth || 'basic';
-  document.getElementById('s-tv-country').value = s.tavily_country || '';
-  document.getElementById('s-fc-country').value = s.firecrawl_country ?? '';
-  document.getElementById('s-fc-location').value = s.firecrawl_location || '';
-  document.getElementById('s-sx-lang').value = s.searxng_language || '';
-  document.getElementById('s-sx-cats').value = s.searxng_categories ?? 'general';
-  document.getElementById('s-sx-safe').value = String(s.searxng_safesearch ?? 0);
-  document.getElementById('s-sx-engines').value = (s.searxng_engines || []).join(',');
+  loadProviderFields(s);
   updateProviderBlocks();
   snapshotSettings();
   st.textContent = '';
@@ -550,16 +619,28 @@ function settingsPayload() {
     default_search_lang: g('s-wlang').value.trim(),
     default_search_store: g('s-wstore').checked,
     default_search_ingest: +g('s-wingest').value || 0,
-    deepseek_max_count: +g('s-ds-max').value || 0,
-    tavily_search_depth: g('s-tv-depth').value,
-    tavily_country: g('s-tv-country').value.trim(),
-    firecrawl_country: g('s-fc-country').value.trim(),
-    firecrawl_location: g('s-fc-location').value.trim(),
-    searxng_language: g('s-sx-lang').value.trim(),
-    searxng_categories: g('s-sx-cats').value.trim(),
-    searxng_safesearch: +g('s-sx-safe').value,
-    searxng_engines: g('s-sx-engines').value.split(',').map(v => v.trim()).filter(Boolean)
+    ...providerPayload()
   };
+}
+
+function providerPayload() {
+  const out = {};
+  for (const fields of Object.values(PROV_FIELDS)) {
+    for (const f of fields) {
+      const el = document.getElementById(f.id);
+      if (el) out[f.key] = f.read(el);
+    }
+  }
+  return out;
+}
+
+function loadProviderFields(s) {
+  for (const fields of Object.values(PROV_FIELDS)) {
+    for (const f of fields) {
+      const el = document.getElementById(f.id);
+      if (el) el.value = f.load(s[f.key]);
+    }
+  }
 }
 async function saveSettings() {
   const st = document.getElementById('s-status');

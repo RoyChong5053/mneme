@@ -76,38 +76,7 @@
     <label class="toggle"><input type="checkbox" class="switch" id="s-wstore"> Store results</label>
   </div>
 
-  <div class="prov-block" hidden data-provider="deepseek">
-    <div class="prov-title">DeepSeek</div>
-    <div class="form-grid">
-      <div class="field" style="max-width:240px"><label for="s-ds-max">Max count</label><input type="number" id="s-ds-max" min="0" max="50" title="DeepSeek result cap (1-50). 0 = 50"><span class="hint">0 = 50</span></div>
-    </div>
-  </div>
-
-  <div class="prov-block" hidden data-provider="tavily">
-    <div class="prov-title">Tavily</div>
-    <div class="form-grid">
-      <div class="field"><label for="s-tv-depth">Depth</label><select id="s-tv-depth"><option value="basic">basic (1 credit)</option><option value="advanced">advanced (2 credits)</option><option value="fast">fast</option></select></div>
-      <div class="field"><label for="s-tv-country">Country</label><input type="text" id="s-tv-country" placeholder="MY" title="Only used with topic=general"></div>
-    </div>
-  </div>
-
-  <div class="prov-block" hidden data-provider="firecrawl">
-    <div class="prov-title">Firecrawl</div>
-    <div class="form-grid">
-      <div class="field"><label for="s-fc-country">Country</label><input type="text" id="s-fc-country" placeholder="MY" title="ISO 3166-1 alpha-2"></div>
-      <div class="field"><label for="s-fc-location">Location</label><input type="text" id="s-fc-location" placeholder="Kuala Lumpur"></div>
-    </div>
-  </div>
-
-  <div class="prov-block" hidden data-provider="searxng">
-    <div class="prov-title">SearXNG</div>
-    <div class="form-grid">
-      <div class="field"><label for="s-sx-lang">Language</label><input type="text" id="s-sx-lang" placeholder="e.g. en" title="Empty = use the common lang above"></div>
-      <div class="field"><label for="s-sx-cats">Categories</label><input type="text" id="s-sx-cats" placeholder="general"></div>
-      <div class="field"><label for="s-sx-safe">Safesearch</label><select id="s-sx-safe"><option value="0">0 off</option><option value="1">1 moderate</option><option value="2">2 strict</option></select></div>
-      <div class="field"><label for="s-sx-engines">Engines</label><input type="text" id="s-sx-engines" placeholder="bing,brave (empty = all)"></div>
-    </div>
-  </div>
+  <div id="prov-blocks"></div>
 </div>
 
 <div class="panel collections" id="sec-collections">
@@ -149,7 +118,7 @@
   </div>
   <h2>Recall test</h2>
   <div class="row">
-    <input type="text" id="q" placeholder="query…" aria-label="Recall query" style="flex:1;min-width:200px">
+    <input type="text" id="q" placeholder="query…" aria-label="Recall query" class="grow">
     <span>top_k <input type="number" id="q-topk" value="10" min="1" max="50"></span>
     <span>threshold <input type="number" id="q-thr" value="0" min="0" max="1" step="0.05"></span>
     <label class="toggle"><input type="checkbox" class="switch" id="q-rerank" checked> Rerank</label>
@@ -160,20 +129,20 @@
   <h2>Memory cards</h2>
   <div class="prov">Search above, then manage exact cards by ID (checksum cards survive reordering; chunk # is display only).</div>
   <div class="row">
-    <input type="text" id="mc-id" placeholder="chunk ID or content SHA…" style="flex:1;min-width:200px">
+    <input type="text" id="mc-id" placeholder="chunk ID or content SHA…" class="grow">
     <button onclick="withBusy(this, () => mcGet())">Get card</button>
     <button class="danger" onclick="withBusy(this, () => mcDelete())">Delete card</button>
   </div>
   <div id="mc-out"></div>
   <label for="mc-new">Replacement text</label><textarea id="mc-new" rows="3" placeholder="revised memory text…"></textarea>
   <div class="row">
-    <input type="text" id="mc-tags" placeholder="tags, e.g. 生活/健康/作息,DSPD" style="flex:1;min-width:200px">
+    <input type="text" id="mc-tags" placeholder="tags, e.g. 生活/健康/作息,DSPD" class="grow">
     <label class="toggle"><input type="checkbox" class="switch" id="mc-dry"> Dry-run</label>
     <button onclick="withBusy(this, () => mcUpdate())">Update card (atomic)</button>
   </div>
   <h2>Health (deep)</h2>
   <div class="row">
-    <input type="text" id="vd-src" placeholder="raw source path (optional, server-local)" style="flex:1;min-width:200px">
+    <input type="text" id="vd-src" placeholder="raw source path (optional, server-local)" class="grow">
     <span>samples <input type="number" id="vd-n" value="20" min="1" max="50"></span>
     <button onclick="withBusy(this, () => vdRun())">Run deep check</button>
     <button onclick="withBusy(this, () => tagTree())">Tag tree</button>
@@ -190,7 +159,7 @@
     <span class="sub" id="doc-dir">raw corpus — filed by machine, never curated by hand</span>
   </div>
   <div class="row">
-    <input type="text" id="doc-q" placeholder="search the raw documents… (literal by default)" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')docSearch()">
+    <input type="text" id="doc-q" placeholder="search the raw documents… (literal by default)" class="grow" onkeydown="if(event.key==='Enter')docSearch()">
     <select id="doc-mode" onchange="docSearch()"><option value="literal">literal</option><option value="regex">regex</option></select>
     <label class="check" title="case sensitive"><input type="checkbox" id="doc-case" onchange="docSearch()" aria-label="Match case"> Aa</label>
     <label class="check" title="whole word"><input type="checkbox" id="doc-word" onchange="docSearch()" aria-label="Match whole word"> whole word</label>

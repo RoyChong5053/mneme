@@ -170,6 +170,8 @@ input:focus, select:focus, textarea:focus {
 input[type=file] { font-size: 13px; color: var(--muted); }
 .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: end; min-width: 0; max-width: 100%; }
 .row > span, .row > label { min-width: 0; max-width: 100%; }
+/* The one input in a toolbar row takes the slack. */
+.row > .grow { flex: 1; min-width: 200px; }
 .group-title {
   font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
   letter-spacing: .07em; margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--border);
@@ -180,6 +182,7 @@ input[type=file] { font-size: 13px; color: var(--muted); }
 .field > label.toggle { text-transform: none; letter-spacing: normal; font-weight: 400; }
 .field input[type=number], .field select, .field input[type=text] { width: 100%; }
 .field .hint { font-size: 11px; color: var(--muted); }
+.field.narrow { max-width: 240px; }
 .toggle {
   display: inline-flex; align-items: center; gap: 9px; margin: 0;
   font-size: 13px; color: var(--text); cursor: pointer; min-height: 34px;
