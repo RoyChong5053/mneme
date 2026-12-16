@@ -58,7 +58,7 @@ body {
   margin: 0; padding: 0 0 env(safe-area-inset-bottom); overflow-x: clip;
   font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
 }
-#layout { display: flex; align-items: flex-start; gap: 20px; padding: 20px; max-width: 1560px; margin: 0 auto; min-width: 0; overflow-x: clip; }
+#layout { display: flex; align-items: stretch; gap: 20px; padding: 20px; max-width: 1560px; margin: 0 auto; min-width: 0; overflow-x: clip; }
 #main { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
 h2 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
@@ -74,13 +74,22 @@ a { color: var(--accent); }
 /* The product name and what this console is for sit at the top of the page,
    not in the nav: the first thing you read is what the UI does. */
 .console-head {
-  display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap;
-  padding: 4px 2px 0; margin-bottom: 4px;
+  display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+  position: relative; padding: 4px 2px 16px; margin: 0 0 0;
+  border-bottom: 1px solid var(--border-strong);
+}
+/* Short accent stroke sitting on the rule: gives the masthead its own edge
+   without boxing it in. */
+.console-head::after {
+  content: ""; position: absolute; left: 2px; bottom: -1px; width: 72px; height: 2px;
+  border-radius: 2px; background: var(--accent);
 }
 .console-id { min-width: 0; flex: 1 1 420px; }
-.console-id h1 { font-size: 24px; letter-spacing: -.02em; }
+.console-id h1 { font-size: 26px; letter-spacing: -.025em; line-height: 1.2; }
 .console-desc { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; max-width: 78ch; }
-.console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 4px; }
+.console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 5px; }
+.nav-toggle { margin-top: 2px; flex: none; }
+#layout.nav-collapsed #nav { display: none; }
 #ver { font-size: 11px; font-family: var(--mono); color: var(--faint); overflow-wrap: anywhere; }
 #health { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-top: 12px; }
 #health:empty { display: none; }
@@ -106,9 +115,11 @@ a { color: var(--accent); }
    column; the Jobs item doubles as the console's activity light — a badge
    counts active jobs and breathes while one runs, so "the indexer is alive"
    reads from any page without a permanent sidebar. */
+/* Same height as the page column: on short pages the nav ends where the
+   content ends; on long pages it caps at the viewport and stays sticky. */
 #nav {
-  flex: 0 0 208px; position: sticky; top: 20px;
-  height: calc(100vh - 40px); overflow: hidden;
+  flex: 0 0 208px; position: sticky; top: 20px; align-self: stretch;
+  height: auto; max-height: calc(100vh - 40px); overflow: hidden;
   display: flex; flex-direction: column; gap: 12px;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 14px 12px; min-width: 0;
@@ -604,6 +615,7 @@ html { scroll-behavior: smooth; }
   h1 { font-size: 18px; }
   .console-id h1 { font-size: 21px; }
   .console-desc { font-size: 13px; }
+  .console-head { padding-bottom: 12px; gap: 10px; }
   #ver { display: none; }
   .maint-card { padding: 12px; }
   .maint-head button { width: 100%; }

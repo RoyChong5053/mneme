@@ -118,6 +118,9 @@ func TestSettingsPageConsolidatesTools(t *testing.T) {
 	if strings.Contains(page, `class="nav-brand"`) {
 		t.Error("nav-brand should no longer live in the sidebar")
 	}
+	if !strings.Contains(page, `id="nav-toggle"`) {
+		t.Error("the sidebar hide/show toggle is missing")
+	}
 	// Check health / Backup registry must sit inside the Settings page.
 	settings := page[strings.Index(page, `id="page-settings"`):]
 	if end := strings.Index(settings, `id="page-jobs"`); end >= 0 {

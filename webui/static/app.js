@@ -165,6 +165,24 @@ async function refreshHealth() {
     el.appendChild(b);
   }
 }
+/* ---- sidebar show/hide ---- */
+// Collapsing the nav gives the page the full width; the choice is remembered
+// per browser so a narrow screen does not have to be re-collapsed every visit.
+function setNavCollapsed(collapsed) {
+  document.getElementById('layout').classList.toggle('nav-collapsed', collapsed);
+  const b = document.getElementById('nav-toggle');
+  if (b) {
+    b.title = collapsed ? 'Show sidebar' : 'Hide sidebar';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+  try { localStorage.setItem('rag.navCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+}
+function toggleNav() {
+  setNavCollapsed(!document.getElementById('layout').classList.contains('nav-collapsed'));
+}
+try { if (localStorage.getItem('rag.navCollapsed') === '1') setNavCollapsed(true); } catch (e) {}
+
 async function loadInfo() {
   try {
     const i = await api('GET', '/api/info', undefined, false, 5000);
