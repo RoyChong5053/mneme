@@ -2,6 +2,7 @@ package webui
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,64 @@ import (
 	"github.com/RoyChong5053/rag-mcp-server/engine"
 	"github.com/RoyChong5053/rag-mcp-server/settings"
 )
+
+// The dashboard's CSS and JS live in static/ and are served from the binary.
+// They are separate requests now, so a broken reference would leave the page
+// unstyled and inert rather than failing loudly: assert both are reachable and
+// that the page actually asks for them.
+func TestServesStaticAssets(t *testing.T) {
+	h := &Handler{}
+	mux := h.Routes()
+
+	for _, tc := range []struct{ path, wantType string }{
+		{"/static/app.css", "text/css"},
+		{"/static/app.js", "text/javascript"},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", tc.path, rec.Code)
+			continue
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tc.wantType) {
+			t.Errorf("GET %s Content-Type = %q, want prefix %q", tc.path, ct, tc.wantType)
+		}
+		if rec.Body.Len() == 0 {
+			t.Errorf("GET %s returned an empty body", tc.path)
+		}
+		// Baked into the executable: the browser must revalidate every load,
+		// otherwise an upgrade keeps rendering the previous UI.
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("GET %s Cache-Control = %q, want no-cache", tc.path, got)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	body := rec.Body.String()
+	for _, want := range []string{`href="/static/app.css"`, `src="/static/app.js"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("index page does not reference %s", want)
+		}
+	}
+	// Everything used to be inline; a leftover block would shadow the files.
+	if strings.Contains(body, "<style>") || strings.Contains(body, "<script>") {
+		t.Error("index page still carries an inline <style> or <script> block")
+	}
+}
+
+// The static handler must not enumerate the directory: only files we ship are
+// reachable, and a bare /static/ is a 404 rather than a listing.
+func TestStaticDoesNotListDirectory(t *testing.T) {
+	mux := (&Handler{}).Routes()
+	for _, path := range []string{"/static/", "/static/app.js/"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, rec.Code)
+		}
+	}
+}
 
 // Saving settings succeeds with warnings for unknown collections: a typo
 // fails loudly at search time, never silently widens.

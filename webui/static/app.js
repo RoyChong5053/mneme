@@ -1,0 +1,947 @@
+let cur = null, ipFile = null, colsCache = [];
+// ---- auth (one-api style): Bearer token kept by the browser so the password
+// is typed once. remember-me -> localStorage (30d), else sessionStorage.
+const tokGet = () => localStorage.getItem('rag_token') || sessionStorage.getItem('rag_token') || '';
+const tokSet = (t, remember) => {
+  localStorage.removeItem('rag_token'); sessionStorage.removeItem('rag_token');
+  (remember ? localStorage : sessionStorage).setItem('rag_token', t);
+};
+const tokClear = () => { localStorage.removeItem('rag_token'); sessionStorage.removeItem('rag_token'); };
+function showLogin(msg) {
+  document.getElementById('login-back').classList.remove('hidden');
+  document.getElementById('logout-btn').style.display = 'none';
+  if (msg) document.getElementById('login-err').textContent = msg;
+  setTimeout(() => document.getElementById('login-pass').focus(), 50);
+}
+function hideLogin() {
+  document.getElementById('login-back').classList.add('hidden');
+  document.getElementById('login-err').textContent = '';
+  document.getElementById('logout-btn').style.display = '';
+}
+async function doLogin() {
+  const btn = document.getElementById('login-go');
+  const err = document.getElementById('login-err');
+  err.textContent = '';
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/login', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username: document.getElementById('login-user').value,
+        password: document.getElementById('login-pass').value,
+        remember: document.getElementById('login-remember').checked})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    if (j.auth === 'disabled' || !j.token) { hideLogin(); boot(); return; }
+    tokSet(j.token, document.getElementById('login-remember').checked);
+    document.getElementById('login-pass').value = '';
+    hideLogin();
+    boot();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function logout() {
+  try { await fetch('/api/logout', {method: 'POST', headers: authHeader()}); } catch (e) {}
+  tokClear();
+  showLogin();
+}
+const authHeader = () => { const t = tokGet(); return t ? {'Authorization': 'Bearer ' + t} : {}; };
+// api() bounds every request so a hung backend surfaces as a timeout error
+// instead of an infinite spinner.
+const api = (m, url, body, raw, timeoutMs) => {
+  const opt = {method: m, headers: {...authHeader()}};
+  if (raw) { opt.body = body; }
+  else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const ctrl = new AbortController();
+  opt.signal = ctrl.signal;
+  const budget = timeoutMs || 15000;
+  const timer = setTimeout(() => ctrl.abort(), budget);
+  return fetch(url, opt).then(async r => {
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); const e = new Error('unauthorized'); e.status = 401; throw e; }
+    if (!r.ok && r.status !== 202) throw new Error(j.error || r.status);
+    return j;
+  }).catch(e => {
+    if (e.name === 'AbortError') throw new Error('timed out after ' + budget + 'ms');
+    throw e;
+  }).finally(() => clearTimeout(timer));
+};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[m]));
+const csv = s => s.split(',').map(x => x.trim()).filter(Boolean);
+const fmtUptime = s => s >= 86400 ? Math.floor(s / 86400) + 'd' + Math.floor(s % 86400 / 3600) + 'h' : s >= 3600 ? Math.floor(s / 3600) + 'h' + Math.floor(s % 3600 / 60) + 'm' : s >= 60 ? Math.floor(s / 60) + 'm' : s + 's';
+const fmtNum = n => Number(n || 0).toLocaleString('en-US');
+
+/* ---- feedback: busy buttons + toast + modal ---- */
+function toast(msg, kind) {
+  const box = document.getElementById('toast');
+  const d = document.createElement('div');
+  if (kind === 'err') d.className = 'err';
+  d.textContent = msg;
+  box.appendChild(d);
+  setTimeout(() => d.remove(), 5000);
+}
+// Wrap an async action so its button shows a spinner and can't be double-fired.
+async function withBusy(btn, fn) {
+  if (!btn || btn.dataset.busy === '1') return;
+  const old = btn.innerHTML;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  btn.classList.add('busy');
+  btn.innerHTML = '<span class="spin"></span>' + old;
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e && e.message ? e.message : String(e), 'err');
+    throw e;
+  } finally {
+    btn.dataset.busy = '';
+    btn.disabled = false;
+    btn.classList.remove('busy');
+    btn.innerHTML = old;
+  }
+}
+// In-page dialog (native confirm/prompt look broken on phones).
+// Resolves: input mode -> string|null, confirm mode -> true|null.
+function modal(options) {
+  const o = options || {};
+  const input = !!o.input, requireText = o.requireText || '';
+  const needsInput = input || !!requireText;
+  return new Promise(resolve => {
+    const back = document.getElementById('modal');
+    document.getElementById('m-title').textContent = o.title || '';
+    document.getElementById('m-body').innerHTML = o.body || '';
+    const wrap = document.getElementById('m-input-wrap'), inp = document.getElementById('m-input');
+    if (needsInput) {
+      wrap.style.display = 'block';
+      document.getElementById('m-input-label').textContent = input ? (o.inputLabel || '') : ('Type "' + requireText + '" to confirm');
+      inp.value = input ? (o.inputValue || '') : '';
+      inp.placeholder = input ? (o.placeholder || '') : requireText;
+    } else { wrap.style.display = 'none'; inp.value = ''; }
+    document.getElementById('m-err').textContent = '';
+    const ok = document.getElementById('m-ok'), cancel = document.getElementById('m-cancel');
+    ok.textContent = o.okLabel || 'OK';
+    ok.className = o.danger ? 'danger' : 'primary';
+    back.classList.remove('hidden');
+    const close = val => { back.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(val); };
+    ok.onclick = () => {
+      if (requireText && inp.value !== requireText) { document.getElementById('m-err').textContent = 'name mismatch, aborted'; return; }
+      close(needsInput ? (input ? inp.value : true) : true);
+    };
+    cancel.onclick = () => close(null);
+    back.onclick = e => { if (e.target === back) close(null); };
+    const onKey = e => { if (e.key === 'Escape') close(null); else if (e.key === 'Enter') ok.click(); };
+    document.addEventListener('keydown', onKey);
+    setTimeout(() => { (needsInput ? inp : ok).focus(); }, 30);
+  });
+}
+
+/* ---- health + info (manual Test button only; never probes on load) ---- */
+async function refreshHealth() {
+  const el = document.getElementById('health');
+  el.innerHTML = '<span class="hb wait">testing…</span>';
+  try {
+    const h = await api('GET', '/api/health', undefined, false, 8000);
+    const order = ['active_backend', 'qdrant', 'vectra', 'embedding', 'rerank'];
+    const keys = order.filter(k => k in h).concat(Object.keys(h).filter(k => !order.includes(k)));
+    el.innerHTML = '';
+    for (const k of keys) {
+      const v = String(h[k]);
+      const b = document.createElement('span');
+      if (k === 'active_backend') { b.className = 'hb'; b.textContent = 'active: ' + (v || '(config)'); }
+      else {
+        const state = v === 'ok' ? 'ok' : v === 'slow' ? 'slow' : 'bad';
+        b.className = 'hb ' + state;
+        b.textContent = k + ' ' + state;
+        b.title = v;
+      }
+      el.appendChild(b);
+    }
+  } catch (e) {
+    el.innerHTML = '';
+    const b = document.createElement('span');
+    b.className = 'hb bad';
+    b.textContent = 'health failed: ' + e.message;
+    b.title = e.message;
+    el.appendChild(b);
+  }
+}
+async function loadInfo() {
+  try {
+    const i = await api('GET', '/api/info', undefined, false, 5000);
+    document.getElementById('ver').textContent = 'v' + i.version + ' · ' + i.commit + ' · up ' + fmtUptime(i.uptime_seconds);
+  } catch (e) { document.getElementById('ver').textContent = ''; }
+}
+
+/* ---- collections ---- */
+async function load() {
+  renderCollectionsLoading();
+  await refreshCollections();
+}
+function renderCollectionsLoading() {
+  const tb = document.querySelector('#tbl tbody');
+  if (tb.childElementCount) return; // keep existing rows while refreshing
+  tb.innerHTML = '<tr><td colspan="8" aria-busy="true"><span class="skel" style="width:92%"></span><span class="skel" style="width:78%"></span><span class="skel" style="width:85%"></span><span class="skel" style="width:60%"></span></td></tr>';
+}
+async function refreshCollections() {
+  const tb = document.querySelector('#tbl tbody');
+  let cols;
+  try { cols = await api('GET', '/api/collections', undefined, false, 8000); }
+  catch (e) { tb.innerHTML = '<tr><td colspan="8" class="dim">collections unavailable: ' + esc(e.message) + '</td></tr>'; return; }
+  colsCache = cols;
+  document.getElementById('col-list').innerHTML = cols.map(c => '<option value="' + esc(c.name) + '">').join('');
+  tb.innerHTML = '';
+  document.getElementById('col-count').textContent = cols.length + ' total · ' + cols.filter(c => c.exists).length + ' present';
+  const presentCols = cols.filter(c => c.exists);
+  const totalChunks = presentCols.reduce((a, c) => a + (c.chunk_count || 0), 0);
+  const enabledCols = presentCols.filter(c => c.enabled).length;
+  const orphanCols = cols.length - presentCols.length;
+  const statsEl = document.getElementById('col-stats');
+  if (statsEl) {
+    statsEl.innerHTML =
+      '<div class="stat"><b>' + fmtNum(cols.length) + '</b><span>Collections</span></div>' +
+      '<div class="stat"><b>' + fmtNum(totalChunks) + '</b><span>Chunks</span></div>' +
+      '<div class="stat"><b>' + fmtNum(enabledCols) + '</b><span>Enabled</span></div>' +
+      '<div class="stat' + (orphanCols ? ' warn' : '') + '"><b>' + fmtNum(orphanCols) + '</b><span>Orphan</span></div>';
+  }
+  if (!cols.length) {
+    tb.innerHTML = '<tr><td colspan="8"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><br>No collections yet.<div class="row"><button class="primary" onclick="withBusy(this, () => newCollection())">New collection</button></div></div></td></tr>';
+    return;
+  }
+  for (const c of cols) {
+    const tr = document.createElement('tr');
+    if (cur === c.name) tr.className = 'sel';
+    if (!c.exists) tr.classList.add('orphan');
+    if (c.exists && !c.enabled) tr.classList.add('disabled');
+    const status = !c.exists
+      ? '<span class="badge b-orphan">orphan</span>'
+      : (c.enabled ? '<span class="badge b-on">enabled</span>' : '<span class="badge b-off">disabled</span>');
+    const prov = c.exists
+      ? 'chunk ' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + ' · ' + esc(c.embed_model || '?') + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') + (c.source_sha256 ? ' · <small>' + esc(c.source_sha256.slice(0, 12)) + '</small>' : '')
+      : '<span class="dim">no vectors</span>';
+    tr.innerHTML =
+      '<td data-label="ID"><span class="col-id">#' + (c.id != null ? c.id : '—') + '</span></td>' +
+      '<td data-label="Collection"><span class="cname">' + esc(c.name) + '</span>' + (c.display_name ? '<br><small class="dim">' + esc(c.display_name) + '</small>' : '') + '</td>' +
+      '<td data-label="Chunks" class="num">' + (c.exists ? fmtNum(c.chunk_count) : '—') + '</td>' +
+      '<td data-label="Backend"><span class="badge ' + (c.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(c.backend || '?') + '</span></td>' +
+      '<td data-label="Status">' + status + '</td>' +
+      '<td data-label="Consumers">' + esc((c.consumers || []).join(', ')) + '</td>' +
+      '<td data-label="Provenance" class="prov">' + prov + '</td>';
+    const td = document.createElement('td');
+    td.setAttribute('data-label', '');
+    const b = document.createElement('button');
+    b.textContent = 'Manage';
+    b.onclick = () => withBusy(b, () => select(c.name));
+    td.appendChild(b);
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  }
+}
+async function newCollection() {
+  const raw = await modal({title: 'New collection', input: true, inputLabel: 'Collection id (A-Za-z0-9_-, e.g. global_memory)', okLabel: 'Create'});
+  if (raw == null) return;
+  const name = raw.trim();
+  if (!name) return;
+  try {
+    await api('POST', '/api/collections', {name: name});
+    await load();
+    await select(name);
+  } catch (e) { toast('create failed: ' + e.message, 'err'); }
+}
+function openDetail() {
+  document.getElementById('detail').classList.add('open');
+  document.getElementById('detail-backdrop').classList.add('open');
+}
+function closeDetail() {
+  document.getElementById('detail').classList.remove('open');
+  document.getElementById('detail-backdrop').classList.remove('open');
+}
+async function select(name) {
+  cur = name;
+  const c = await api('GET', '/api/collections/' + encodeURIComponent(name));
+  openDetail();
+  document.getElementById('d-name').textContent = c.name;
+  document.getElementById('d-flags').innerHTML =
+    (c.exists ? '<b>' + fmtNum(c.chunk_count) + '</b> chunks' : '<b>ORPHAN</b> (no vectors)') +
+    ' | chunk <b>' + (c.chunk_size || '?') + '/' + (c.chunk_overlap || '?') + (c.chunk_strategy ? '/' + esc(c.chunk_strategy) : '') + '</b>' +
+    ' | model <b>' + esc(c.embed_model || '?') + '</b>' + (c.embed_provider ? ' @' + esc(c.embed_provider) : '') + (c.vector_dim ? ' ' + c.vector_dim + 'd' : '') +
+    ' | sha <b>' + esc((c.source_sha256 || '?').slice(0, 16)) + '</b>' +
+    ' | created ' + esc(c.created_at || '?');
+  document.getElementById('f-display').value = c.display_name || '';
+  document.getElementById('f-desc').value = c.description || '';
+  document.getElementById('f-tags').value = (c.tags || []).join(', ');
+  document.getElementById('f-consumers').value = (c.consumers || []).join(', ');
+  document.getElementById('f-enabled').checked = !!c.enabled;
+  const be = c.backend || '?';
+  document.getElementById('f-backend-ro').innerHTML = '<span class="badge ' + (be === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(be) + '</span> <small class="dim">fixed — re-Vectorize into the other backend to move</small>';
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('killed').innerHTML = '';
+  load();
+}
+async function saveMeta() {
+  try {
+    await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/meta', {
+      display_name: document.getElementById('f-display').value,
+      description: document.getElementById('f-desc').value,
+      tags: csv(document.getElementById('f-tags').value),
+      consumers: csv(document.getElementById('f-consumers').value),
+      enabled: document.getElementById('f-enabled').checked
+    });
+    load();
+  } catch (e) { toast('save failed: ' + e.message, 'err'); }
+}
+async function backfill() {
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/backfill', {});
+    toast('backfilled: ' + JSON.stringify(r.payload));
+  } catch (e) { toast('backfill failed: ' + e.message, 'err'); }
+}
+async function delCol() {
+  const ok = await modal({
+    title: 'Delete collection',
+    body: 'PERMANENTLY delete <b>' + esc(cur) + '</b> and all its vectors?',
+    okLabel: 'Delete', danger: true, requireText: cur
+  });
+  if (!ok) return;
+  try {
+    await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/delete', {confirm: true});
+    cur = null;
+    closeDetail();
+    load();
+  } catch (e) { toast('delete failed: ' + e.message, 'err'); }
+}
+async function testRecall() {
+  const q = document.getElementById('q').value;
+  if (!q.trim()) return;
+  const box = document.getElementById('results'), kb = document.getElementById('killed');
+  box.innerHTML = 'searching…'; kb.innerHTML = '';
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/search', {
+      query: q, top_k: +document.getElementById('q-topk').value || 3,
+      threshold: +document.getElementById('q-thr').value || 0,
+      rerank: document.getElementById('q-rerank').checked
+    }, false, 60000);
+    box.innerHTML = r.results.length ? '' : '<div class="empty">No results</div>';
+    let rank = 0;
+    for (const x of r.results) {
+      rank++;
+      const d = document.createElement('div');
+      d.className = 'result-card';
+      const pct = Math.max(0, Math.min(100, Math.round((Number(x.score) || 0) * 100)));
+      const head = '<div class="r-head"><span class="rank">#' + rank + '</span><span class="score">' + Number(x.score).toFixed(3) + '</span>'
+        + (x.id ? '<span class="col-id">' + esc(x.id) + '</span>' : '')
+        + (x.hash ? '<span class="dim">' + esc(x.hash) + '</span>' : '')
+        + (x.source ? '<span class="dim">' + esc(x.source) + (x.chunk_index ? '#' + x.chunk_index : '') + '</span>' : '')
+        + (x.tags && x.tags.length ? '<span class="badge">' + esc(x.tags.join(', ')) + '</span>' : '')
+        + '</div><div class="scorebar"><i style="width:' + pct + '%"></i></div>';
+      d.innerHTML = head + esc(x.text || '')
+        + (x.id ? ' <button data-id="' + esc(x.id) + '" onclick="mcFill(this.dataset.id)">use</button>' : '');
+      box.appendChild(d);
+    }
+    if (r.killed && r.killed.length) {
+      const h = document.createElement('div');
+      h.className = 'killed-head';
+      h.textContent = r.killed.length + ' killed by threshold:';
+      kb.appendChild(h);
+      for (const x of r.killed) {
+        const d = document.createElement('div');
+        d.className = 'killed-line';
+        d.textContent = '[' + Number(x.score).toFixed(3) + '] ' + x.text;
+        kb.appendChild(d);
+      }
+    }
+  } catch (e) { box.textContent = 'search failed: ' + e.message; }
+}
+function mcFill(id) { document.getElementById('mc-id').value = id; mcGet(); }
+async function mcGet() {
+  const id = document.getElementById('mc-id').value.trim();
+  if (!id || !cur) return;
+  const box = document.getElementById('mc-out');
+  box.textContent = 'loading…';
+  try {
+    const r = await api('GET', '/api/collections/' + encodeURIComponent(cur) + '/chunk?id=' + encodeURIComponent(id));
+    box.innerHTML = '<div><span class="col-id">' + esc(r.id || '') + '</span> <span class="dim">' + esc(r.hash || '') + '</span>'
+      + (r.tags ? ' <span class="badge">' + esc((r.tags || []).join(', ')) + '</span>' : '') + '<br>' + esc(r.text || '') + '</div>';
+    document.getElementById('mc-new').value = r.text || '';
+    if (r.tags) document.getElementById('mc-tags').value = r.tags.join(',');
+  } catch (e) { box.textContent = 'get failed: ' + e.message; }
+}
+async function mcDelete() {
+  const id = document.getElementById('mc-id').value.trim();
+  if (!id || !cur) return;
+  const ok = await modal({title: 'Delete card', body: 'Delete card <b>' + esc(id) + '</b> from <b>' + esc(cur) + '</b>?', okLabel: 'Delete', danger: true});
+  if (!ok) return;
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/delete-cards', {ids: [id]});
+    toast('deleted: ' + r.deleted);
+    load();
+  } catch (e) { toast('delete failed: ' + e.message, 'err'); }
+}
+async function mcUpdate() {
+  const id = document.getElementById('mc-id').value.trim();
+  const txt = document.getElementById('mc-new').value;
+  if (!id || !txt.trim() || !cur) { toast('need ID + replacement text', 'err'); return; }
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/update', {
+      ids: [id], new_text: txt,
+      metadata: {tags: document.getElementById('mc-tags').value},
+      dry_run: document.getElementById('mc-dry').checked
+    });
+    toast('updated: deleted=' + r.deleted + ' indexed=' + r.chunks_indexed);
+    load();
+  } catch (e) { toast('update failed: ' + e.message, 'err'); }
+}
+async function vdRun() {
+  if (!cur) return;
+  const box = document.getElementById('vd-out');
+  box.textContent = 'checking…';
+  try {
+    const r = await api('POST', '/api/collections/' + encodeURIComponent(cur) + '/verify-deep', {
+      source_path: document.getElementById('vd-src').value,
+      sample_n: +document.getElementById('vd-n').value || 20
+    }, false, 120000);
+    const cov = r.text_total ? (100 * r.text_coverage).toFixed(1) + '% (' + r.text_matched + '/' + r.text_total + ')' : 'n/a (no source)';
+    box.innerHTML = '<div>overall <b class="' + (r.ok ? 'b-fresh' : 'b-stale') + '">' + (r.ok ? 'OK' : 'ATTENTION') + '</b>'
+      + ' · structure ' + (r.structure_ok ? 'ok' : 'BAD')
+      + ' · text coverage ' + esc(cov) + ' · orphans ' + (r.orphan_cards || 0)
+      + ' · vector median ' + (r.vector_median ? Number(r.vector_median).toFixed(4) : 'n/a') + ' (' + esc(r.vector_note || '') + ')</div>';
+  } catch (e) { box.textContent = 'deep check failed: ' + e.message; }
+}
+async function tagTree() {
+  if (!cur) return;
+  const box = document.getElementById('tag-out');
+  box.textContent = 'loading…';
+  try {
+    const r = await api('GET', '/api/collections/' + encodeURIComponent(cur) + '/tags');
+    const rows = Object.entries(r || {}).sort((a, b) => b[1] - a[1]).slice(0, 60);
+    box.innerHTML = rows.length ? '' : 'no tags yet';
+    for (const [t, n] of rows) {
+      const d = document.createElement('div');
+      d.innerHTML = '<span class="badge">' + esc(t) + '</span> ×' + n;
+      box.appendChild(d);
+    }
+  } catch (e) { box.textContent = 'tags failed: ' + e.message; }
+}
+function backup() {
+  const t = tokGet();
+  fetch('/api/registry/backup', {headers: t ? {'Authorization': 'Bearer ' + t} : {}}).then(async r => {
+    if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
+    if (!r.ok) throw new Error(r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'collections.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }).catch(e => toast('backup failed: ' + e.message, 'err'));
+}
+
+/* ---- search defaults ---- */
+function fillColSelect(id, backend, allLabel) {
+  const sel = document.getElementById(id);
+  const cols = colsCache.filter(c => (c.backend || 'vectra') === backend || backend === 'vectra');
+  sel.innerHTML = '<option value="">' + allLabel + '</option>' + cols.map(c => '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>').join('');
+}
+// Keep a saved value selectable even when its collection isn't currently
+// listed. Without this
+// the select silently blanks and the next Save would wipe the default.
+function ensureOption(id, value) {
+  if (!value) return;
+  const sel = document.getElementById(id);
+  if ([...sel.options].some(o => o.value === value)) return;
+  const o = document.createElement('option');
+  o.value = value;
+  o.textContent = value + ' (unlisted)';
+  sel.appendChild(o);
+}
+function updateProviderBlocks() {
+  const v = document.getElementById('s-wprovider').value;
+  document.querySelectorAll('.prov-block[data-provider]').forEach(b => { b.hidden = b.dataset.provider !== v; });
+}
+async function loadSettings() {
+  const st = document.getElementById('s-status');
+  let s;
+  try { s = await api('GET', '/api/settings'); } catch (e) { st.textContent = 'settings failed: ' + e.message; return; }
+  fillColSelect('s-col-qdrant', 'vectra', '(search all enabled)');
+  ensureOption('s-col-qdrant', s.default_collection_vectra || s.default_collection_qdrant);
+  document.getElementById('s-col-qdrant').value = s.default_collection_vectra || s.default_collection_qdrant || '';
+  document.getElementById('s-topk').value = s.default_top_k || 10;
+  document.getElementById('s-thr').value = (s.default_threshold == null ? 0.25 : s.default_threshold);
+  document.getElementById('s-rerank').checked = !!s.rerank_enabled;
+  document.getElementById('s-recall').value = s.rerank_recall || 30;
+  document.getElementById('s-qmax').value = s.query_max_chars || 0;
+  document.getElementById('s-dmax').value = s.doc_max_chars || 0;
+  document.getElementById('s-ebatch').value = s.embed_batch_size || 0;
+  document.getElementById('s-bm25').checked = s.bm25_enabled !== false;
+  const provSel = document.getElementById('s-provider');
+  provSel.innerHTML = '<option value="">one-api (config)</option>' + (s.embed_providers || []).map(p => '<option value="' + esc(p.id) + '">' + esc(p.id) + (p.model ? ' · ' + esc(p.model) : '') + '</option>').join('');
+  provSel.value = s.active_embed_provider || '';
+  const wprov = document.getElementById('s-wprovider');
+  wprov.innerHTML = '<option value="">(choose one)</option>' + (s.search_providers || []).map(p => '<option value="' + esc(p) + '">' + esc(p) + '</option>').join('');
+  wprov.value = s.default_search_provider || '';
+  document.getElementById('s-wcount').value = s.default_search_count ?? 0;
+  document.getElementById('s-wfresh').value = s.default_search_freshness_days ?? 0;
+  document.getElementById('s-wtopic').value = s.default_search_topic || 'general';
+  document.getElementById('s-wlang').value = s.default_search_lang || '';
+  document.getElementById('s-wstore').checked = s.default_search_store !== false;
+  document.getElementById('s-wingest').value = s.default_search_ingest ?? 0;
+  document.getElementById('s-ds-max').value = s.deepseek_max_count ?? 50;
+  document.getElementById('s-tv-depth').value = s.tavily_search_depth || 'basic';
+  document.getElementById('s-tv-country').value = s.tavily_country || '';
+  document.getElementById('s-fc-country').value = s.firecrawl_country ?? '';
+  document.getElementById('s-fc-location').value = s.firecrawl_location || '';
+  document.getElementById('s-sx-lang').value = s.searxng_language || '';
+  document.getElementById('s-sx-cats').value = s.searxng_categories ?? 'general';
+  document.getElementById('s-sx-safe').value = String(s.searxng_safesearch ?? 0);
+  document.getElementById('s-sx-engines').value = (s.searxng_engines || []).join(',');
+  updateProviderBlocks();
+  st.textContent = '';
+}
+async function saveSettings() {
+  const st = document.getElementById('s-status');
+  st.textContent = 'saving…';
+  st.style.color = '';
+  try {
+    const res = await api('POST', '/api/settings', {
+      active_backend: 'vectra',
+      default_collection_vectra: document.getElementById('s-col-qdrant').value,
+      default_top_k: +document.getElementById('s-topk').value || 10,
+      default_threshold: +document.getElementById('s-thr').value,
+      rerank_enabled: document.getElementById('s-rerank').checked,
+      rerank_recall: +document.getElementById('s-recall').value || 30,
+      query_max_chars: +document.getElementById('s-qmax').value || 0,
+      doc_max_chars: +document.getElementById('s-dmax').value || 0,
+      embed_batch_size: +document.getElementById('s-ebatch').value || 0,
+      bm25_enabled: document.getElementById('s-bm25').checked,
+      active_embed_provider: document.getElementById('s-provider').value,
+      default_search_provider: document.getElementById('s-wprovider').value,
+      default_search_count: +document.getElementById('s-wcount').value || 0,
+      default_search_freshness_days: +document.getElementById('s-wfresh').value || 0,
+      default_search_topic: document.getElementById('s-wtopic').value,
+      default_search_lang: document.getElementById('s-wlang').value.trim(),
+      default_search_store: document.getElementById('s-wstore').checked,
+      default_search_ingest: +document.getElementById('s-wingest').value || 0,
+      deepseek_max_count: +document.getElementById('s-ds-max').value || 0,
+      tavily_search_depth: document.getElementById('s-tv-depth').value,
+      tavily_country: document.getElementById('s-tv-country').value.trim(),
+      firecrawl_country: document.getElementById('s-fc-country').value.trim(),
+      firecrawl_location: document.getElementById('s-fc-location').value.trim(),
+      searxng_language: document.getElementById('s-sx-lang').value.trim(),
+      searxng_categories: document.getElementById('s-sx-cats').value.trim(),
+      searxng_safesearch: +document.getElementById('s-sx-safe').value,
+      searxng_engines: document.getElementById('s-sx-engines').value.split(',').map(v => v.trim()).filter(Boolean)
+    });
+    // Saved regardless of backend reachability; a backend that was offline
+    // shows up as an advisory warning, not a failed save (failover must stay
+    // configurable while qdrant is down).
+    if (res && Array.isArray(res.warnings) && res.warnings.length) {
+      st.textContent = 'saved with warnings: ' + res.warnings.join('; ');
+      st.style.color = 'var(--warn)';
+    } else {
+      st.textContent = 'saved ' + new Date().toLocaleTimeString();
+    }
+  } catch (e) { st.textContent = 'save failed: ' + e.message; st.style.color = 'var(--bad)'; }
+}
+
+/* ---- documents vault ---- */
+let docState = { channels: {}, dir: '' };
+// The search is the "10%" path: the exact string, in the raw document, with
+// the document's identity attached.
+function docSince() {
+  const v = document.getElementById('doc-range').value;
+  if (!v) return '';
+  const d = new Date();
+  d.setDate(d.getDate() - (parseInt(v, 10) - 1));
+  return d.toISOString().slice(0, 10);
+}
+async function docSearch() {
+  const q = document.getElementById('doc-q').value.trim();
+  const box = document.getElementById('doc-results');
+  const status = document.getElementById('doc-status');
+  if (!q) { box.innerHTML = ''; status.textContent = ''; return; }
+  const p = new URLSearchParams();
+  p.set('q', q);
+  p.set('mode', document.getElementById('doc-mode').value);
+  p.set('channel', document.getElementById('doc-channel').value);
+  p.set('word', document.getElementById('doc-word').checked ? '1' : '0');
+  p.set('case_sensitive', document.getElementById('doc-case').checked ? '1' : '0');
+  const since = docSince();
+  if (since) p.set('since', since);
+  status.textContent = 'searching…';
+  let res;
+  try { res = await api('GET', '/api/documents/search?' + p.toString(), undefined, false, 180000); }
+  catch (e) { status.textContent = 'search failed: ' + e.message; return; }
+  status.textContent = res.total_matches + ' matches in ' + res.documents.length + ' documents · ' +
+    res.scanned_files + ' files scanned · ' + res.elapsed_ms + 'ms · engine: ' + res.engine +
+    (res.truncated ? ' · truncated' : '');
+  box.innerHTML = '';
+  if (!res.documents.length) { box.innerHTML = '<div class="doc-hit dim">nothing matched</div>'; return; }
+  for (const doc of res.documents) {
+    const d = document.createElement('div');
+    d.className = 'doc-hit';
+    d.innerHTML = '<div class="doc-head"><b>' + esc(doc.title || doc.path) + '</b>' +
+      '<span class="badge b-vec">' + esc(doc.channel || '') + '/' + esc(doc.category || '') + '</span>' +
+      (doc.published_at ? '<span class="prov">published ' + esc(doc.published_at.slice(0, 10)) + '</span>' : '') +
+      '<span class="prov">' + esc(doc.path) + '</span></div>' +
+      (doc.url ? '<div class="prov">' + esc(doc.url) + '</div>' : '');
+    for (const m of doc.matches) {
+      const line = document.createElement('div');
+      line.className = 'doc-line';
+      line.textContent = 'L' + m.line + ': ' + m.text;
+      d.appendChild(line);
+    }
+    const acts = document.createElement('div');
+    acts.className = 'row';
+    const bo = document.createElement('button'); bo.textContent = 'open';
+    bo.onclick = () => withBusy(bo, () => openDoc(doc.path, q));
+    const bi = document.createElement('button'); bi.textContent = 'Vectorize…';
+    bi.onclick = () => withBusy(bi, () => openIndex(doc.docs_path || doc.path, false));
+    acts.appendChild(bo); acts.appendChild(bi);
+    d.appendChild(acts);
+    box.appendChild(d);
+  }
+}
+/* ---- document reader: contents, typography, resume, download ---- */
+let readerPath = null, readerHeadings = [], readerHits = [], readerHitIdx = -1, readerCurChapter = -1, readerLastSave = 0;
+function readerScrollTo(el) {
+  const pre = document.getElementById('dm-body');
+  pre.scrollTop = Math.max(0, el.offsetTop - 10);
+}
+function readerSpy() {
+  const pre = document.getElementById('dm-body');
+  const top = pre.scrollTop + 30;
+  let cur = -1;
+  readerHeadings.forEach((h, i) => { if (h.el.offsetTop <= top) cur = i; });
+  if (cur !== readerCurChapter) {
+    readerCurChapter = cur;
+    readerHeadings.forEach((h, i) => h.btn.classList.toggle('active', i === cur));
+    if (cur >= 0) readerHeadings[cur].btn.scrollIntoView({ block: 'nearest' });
+  }
+  const max = pre.scrollHeight - pre.clientHeight;
+  const pct = max > 0 ? Math.min(100, Math.round(pre.scrollTop / max * 100)) : 100;
+  document.querySelector('#dm-progress i').style.width = pct + '%';
+  const now = Date.now();
+  if (readerPath && now - readerLastSave > 300) {
+    readerLastSave = now;
+    try { localStorage.setItem('rag_pos_' + readerPath, String(Math.round(pre.scrollTop))); } catch (e) {}
+  }
+}
+function readerChapter(dir) {
+  if (!readerHeadings.length) return;
+  let target = readerCurChapter + dir;
+  if (target < 0) target = readerHeadings.length - 1;
+  if (target > readerHeadings.length - 1) target = readerHeadings.length - 1;
+  readerScrollTo(readerHeadings[target].el);
+}
+function updateHitCount() {
+  document.getElementById('dm-hit-count').textContent = readerHits.length ? (readerHitIdx + 1) + '/' + readerHits.length : '';
+}
+function readerHit(dir) {
+  if (!readerHits.length) return;
+  readerHitIdx = (readerHitIdx + dir + readerHits.length) % readerHits.length;
+  updateHitCount();
+  readerScrollTo(readerHits[readerHitIdx]);
+}
+function applyReaderFont() {
+  const fs = localStorage.getItem('rag_reader_fs') || '15';
+  document.getElementById('dm-body').style.fontSize = fs + 'px';
+}
+function readerFont(d) {
+  let cur = parseInt(localStorage.getItem('rag_reader_fs') || '15', 10) || 15;
+  cur = Math.max(12, Math.min(24, cur + d));
+  try { localStorage.setItem('rag_reader_fs', String(cur)); } catch (e) {}
+  applyReaderFont();
+}
+function toggleReaderFull() {
+  document.querySelector('#doc-modal .modal').classList.toggle('reader-full');
+  setTimeout(readerSpy, 60);
+}
+function downloadCurrentDoc() {
+  if (!readerPath) return;
+  const t = tokGet();
+  fetch('/api/documents/download?path=' + encodeURIComponent(readerPath), { headers: t ? { 'Authorization': 'Bearer ' + t } : {} })
+    .then(async r => {
+      if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
+      if (!r.ok) throw new Error(r.status);
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = readerPath.split('/').pop() || 'document';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('download started');
+    })
+    .catch(e => toast('download failed: ' + e.message, 'err'));
+}
+async function openDoc(path, q) {
+  let d;
+  try { d = await api('GET', '/api/documents/raw?path=' + encodeURIComponent(path)); } catch (e) { toast('open failed: ' + e.message, 'err'); return; }
+  readerPath = d.path || path;
+  document.getElementById('dm-title').textContent = d.meta.title || path;
+  document.getElementById('dm-meta').textContent = [
+    d.meta.channel ? d.meta.channel + '/' + d.meta.category : '',
+    d.meta.url || '',
+    d.meta.published_at ? 'published ' + d.meta.published_at : '',
+    d.meta.fetched_at ? 'filed ' + d.meta.fetched_at : ''
+  ].filter(Boolean).join(' · ');
+  const pre = document.getElementById('dm-body');
+  const toc = document.getElementById('dm-toc');
+  toc.innerHTML = '';
+  toc.classList.remove('has');
+  pre.innerHTML = '';
+  readerHeadings = [];
+  readerHits = [];
+  readerHitIdx = -1;
+  readerCurChapter = -1;
+  const needle = (q || '').toLowerCase();
+  for (const ln of (d.body || '').split('\n')) {
+    const div = document.createElement('div');
+    const m = /^(#{1,6})\s+(.+)$/.exec(ln);
+    if (m && m[2].trim()) {
+      const lvl = m[1].length;
+      div.className = 'h h' + lvl;
+      div.textContent = m[2].trim();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toc-item l' + lvl;
+      btn.textContent = m[2].trim();
+      btn.title = m[2].trim();
+      btn.onclick = () => readerScrollTo(div);
+      toc.appendChild(btn);
+      readerHeadings.push({ el: div, btn: btn, level: lvl });
+    } else {
+      div.textContent = ln === '' ? ' ' : ln;
+    }
+    if (needle && ln.toLowerCase().includes(needle)) {
+      div.classList.add('hit');
+      readerHits.push(div);
+    }
+    pre.appendChild(div);
+  }
+  if (readerHeadings.length) {
+    const t = document.createElement('div');
+    t.className = 'toc-title';
+    t.textContent = 'Contents';
+    toc.prepend(t);
+    toc.classList.add('has');
+  }
+  applyReaderFont();
+  pre.onscroll = readerSpy;
+  document.getElementById('doc-modal').classList.remove('hidden');
+  pre.scrollTop = 0;
+  const saved = parseInt(localStorage.getItem('rag_pos_' + readerPath) || '0', 10) || 0;
+  if (needle && readerHits.length) {
+    readerHitIdx = 0;
+    readerScrollTo(readerHits[0]);
+  } else if (saved > 0) {
+    pre.scrollTop = saved;
+  }
+  updateHitCount();
+  readerSpy();
+}
+function closeDoc() {
+  if (readerPath) {
+    try { localStorage.setItem('rag_pos_' + readerPath, String(Math.round(document.getElementById('dm-body').scrollTop))); } catch (e) {}
+  }
+  document.getElementById('doc-modal').classList.add('hidden');
+}
+async function loadDocs() {
+  let j;
+  try { j = await api('GET', '/api/documents?limit=100'); } catch (e) { toast('documents failed: ' + e.message, 'err'); return; }
+  docState.channels = j.channels || {};
+  docState.dir = j.dir || '';
+  document.getElementById('doc-dir').textContent = docState.dir + ' — filed by machine, never curated by hand';
+  const sel = document.getElementById('doc-channel');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">all channels</option>' +
+    Object.keys(docState.channels).sort().map(c => '<option value="' + esc(c) + '">' + esc(c) + ' (' + docState.channels[c] + ')</option>').join('');
+  sel.value = cur;
+  const tb = document.querySelector('#ftbl tbody');
+  tb.innerHTML = '';
+  for (const d of j.documents) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td data-label="Document">' + esc(d.title || d.path) + '<br><small class="dim">' + esc(d.path) + '</small></td>' +
+      '<td data-label="Filed">' + esc((d.fetched_at || '').slice(0, 19).replace('T', ' ')) + '</td>' +
+      '<td data-label="Channel">' + esc(d.channel + '/' + d.category) +
+      (d.collection ? '<br><small class="dim">→ ' + esc(d.collection) + '</small>' : '') + '</td>';
+    const td = document.createElement('td');
+    td.setAttribute('data-label', '');
+    const bo = document.createElement('button'); bo.textContent = 'open';
+    bo.onclick = () => withBusy(bo, () => openDoc(d.path));
+    const bi = document.createElement('button'); bi.textContent = 'Vectorize…';
+    bi.onclick = () => withBusy(bi, () => openIndex(d.docs_path || d.path, false));
+    const bl = document.createElement('button'); bl.textContent = 'logs';
+    bl.onclick = () => withBusy(bl, () => toggleHistory(d.docs_path || d.path, tr));
+    td.appendChild(bo); td.appendChild(bi); td.appendChild(bl);
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  }
+}
+async function toggleHistory(path, tr) {
+  let row = tr.nextElementSibling;
+  if (row && row.dataset && row.dataset.hist === '1') { row.remove(); return; }
+  const hrow = document.createElement('tr');
+  hrow.dataset.hist = '1';
+  const td = document.createElement('td');
+  td.colSpan = 4; td.setAttribute('data-label', '');
+  td.innerHTML = '<small>loading history…</small>';
+  hrow.appendChild(td);
+  tr.parentNode.insertBefore(hrow, tr.nextSibling);
+  try {
+    const items = await api('GET', '/api/files/history?path=' + encodeURIComponent(path));
+    if (!items.length) { td.innerHTML = '<small class="dim">no index history yet</small>'; return; }
+    td.innerHTML = items.map(en => '<div class="prov">' + esc(en.ts.replace('T', ' ').slice(0, 19)) + ' · <b>' + esc(en.op) + '</b>' + (en.collection ? ' → ' + esc(en.collection) : '') + (en.backend ? ' [' + esc(en.backend) + ']' : '') + (en.embed_provider ? ' · ' + esc(en.embed_provider) + '/' + esc(en.embed_model || '?') : '') + (en.chunks ? ' · ' + en.chunks + ' chunks' : '') + (en.ok ? '' : ' · <span style="color:var(--bad)">' + esc(en.error || 'failed') + '</span>') + '</div>').join('');
+  } catch (e) { td.innerHTML = '<small style="color:var(--bad)">' + esc(e.message) + '</small>'; }
+}
+async function upload() {
+  const inp = document.getElementById('up-file');
+  if (!inp.files.length) { toast('pick a file first', 'err'); return; }
+  const fd = new FormData();
+  fd.append('file', inp.files[0]);
+  try {
+    const r = await api('POST', '/api/documents/upload', fd, true, 120000);
+    toast(r.deduped ? 'already in the vault: ' + r.path : 'filed: ' + r.path);
+    inp.value = '';
+    loadDocs();
+  } catch (e) { toast('upload failed: ' + e.message, 'err'); }
+}
+
+function openIndex(path, autoPreview) {
+  ipFile = path;
+  document.getElementById('index-panel').style.display = 'block';
+  document.getElementById('ip-file').textContent = path;
+  document.getElementById('preview-out').innerHTML = '';
+  // suggest collection from filename
+  const base = path.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  const colInp = document.getElementById('ip-col');
+  if (!colInp.value) colInp.value = base;
+  updateWarn();
+  if (autoPreview) preview();
+  document.getElementById('index-panel').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+function updateWarn() {
+  const col = document.getElementById('ip-col').value.trim();
+  const mode = document.getElementById('ip-mode').value;
+  const known = colsCache.find(c => c.name === col);
+  const w = document.getElementById('ip-warn');
+  if (known && known.exists && mode === 'append' && (+document.getElementById('ip-size').value > 0)) {
+    w.textContent = '⚠ ' + col + ' already has ' + known.chunk_count + ' chunks (' + known.chunk_size + '/' + known.chunk_overlap + (known.chunk_strategy ? '/' + known.chunk_strategy : '') + '). Appending with different settings creates mixed chunking — use rebuild instead.';
+  } else if (known && known.exists && mode === 'rebuild') {
+    w.textContent = '⚠ rebuild purges all ' + known.chunk_count + ' existing chunks first, then re-indexes.';
+  } else if (!known) {
+    w.textContent = 'new collection "' + (col || '?') + '" will be created.';
+  } else w.textContent = '';
+}
+['ip-col', 'ip-mode', 'ip-size', 'ip-strategy'].forEach(id => document.getElementById(id).addEventListener('input', updateWarn));
+async function preview() {
+  const box = document.getElementById('preview-out');
+  box.innerHTML = 'chunking…';
+  try {
+    const r = await api('POST', '/api/preview', {
+      path: ipFile,
+      chunk_size: +document.getElementById('ip-size').value || 0,
+      overlap_percent: +document.getElementById('ip-overlap').value || 0,
+      strategy: document.getElementById('ip-strategy').value
+    }, false, 60000);
+    box.innerHTML = '<b>' + r.chunks + ' chunks</b> (strategy ' + (r.strategy || '?') + ', size ' + r.size + ' / overlap ' + r.overlap + ', zero token spent)';
+    for (const s of r.samples) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      box.appendChild(d);
+    }
+  } catch (e) { box.textContent = 'preview failed: ' + e.message; }
+}
+async function submitIndex() {
+  const col = document.getElementById('ip-col').value.trim();
+  if (!col) { toast('collection name required', 'err'); return; }
+  if (document.getElementById('ip-mode').value === 'rebuild') {
+    const ok = await modal({title: 'Rebuild collection', body: 'Rebuild "' + esc(col) + '"? Existing vectors are purged first.', okLabel: 'Rebuild', danger: true});
+    if (!ok) return;
+  }
+  try {
+    const job = await api('POST', '/api/index', {
+      path: ipFile, collection: col,
+      chunk_size: +document.getElementById('ip-size').value || 0,
+      overlap_percent: +document.getElementById('ip-overlap').value || 0,
+      strategy: document.getElementById('ip-strategy').value,
+      mode: document.getElementById('ip-mode').value
+    });
+    loadJobs();
+    document.getElementById('side').scrollIntoView();
+    toast('job ' + job.id + ' queued — watch the side panel');
+  } catch (e) { toast('submit failed: ' + e.message, 'err'); }
+}
+
+/* ---- jobs sidebar ---- */
+async function clearJobs() {
+  try { await api('POST', '/api/jobs/clear'); } catch (e) { return; }
+  loadJobs();
+}
+async function loadJobs() {
+  let jobs = [];
+  try { jobs = await api('GET', '/api/jobs', undefined, false, 5000); } catch (e) { return; }
+  const box = document.getElementById('jobs');
+  if (!jobs.length) { box.innerHTML = '<div class="empty" style="padding:16px 6px">No jobs yet</div>'; return; }
+  box.innerHTML = '';
+  for (const j of jobs.slice(0, 15)) {
+    const d = document.createElement('div');
+    d.className = 'job ' + (j.state === 'done' ? 'done' : j.state === 'error' ? 'error' : '');
+    if (j.kind === 'web') {
+      // A web filing: the pages of one search, landing one by one.
+      const pct = j.pages_total ? Math.round(j.pages_done / j.pages_total * 100) : (j.state === 'done' ? 100 : 0);
+      d.innerHTML = '<b>' + esc(j.id) + '</b> <span class="badge b-on">web</span> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
+        esc(j.label || '(web search)') + ' → ' + esc(j.collection || 'web_cache') +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages' +
+        (j.chunks ? ' · ' + j.chunks + ' chunks' : '') +
+        (j.error ? '<br>ERR: ' + esc(j.error) : '') + '</small>';
+      box.appendChild(d);
+      continue;
+    }
+    const pct = j.total_chunks ? Math.round(j.done_chunks / j.total_chunks * 100) : (j.state === 'done' ? 100 : 0);
+    d.innerHTML = '<b>' + esc(j.id) + '</b> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
+      esc(j.collection) + (j.backend ? ' <span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') + (j.rebuild ? ' (rebuild)' : '') + '<br><small>' + esc((j.file || '').split('/').pop()) + '</small>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+      '<small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks' + (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + (j.error ? '<br>ERR: ' + esc(j.error) : '') + '</small>';
+    box.appendChild(d);
+  }
+}
+
+async function loadAudit() {
+  try {
+    const j = await api('GET', '/api/audit?lines=80', undefined, false, 5000);
+    const el = document.getElementById('audit');
+    el.innerHTML = (j.log || '').split('\n').map(ln => {
+      const isErr = /\berror\b/i.test(ln);
+      const h = esc(ln).replace(/\bok\b/g, '<span class="a-ok">ok</span>').replace(/\berror\b/gi, '<span class="a-err">error</span>');
+      return '<div class="audit-line' + (isErr ? ' err' : '') + '">' + (h || ' ') + '</div>';
+    }).join('');
+    el.scrollTop = el.scrollHeight;
+  } catch (e) { document.getElementById('audit').textContent = 'audit unavailable: ' + e.message; }
+}
+
+let booted = false;
+async function boot() {
+  if (booted) { loadInfo(); load().then(loadSettings); loadDocs(); loadJobs(); loadAudit(); return; }
+  booted = true;
+  // Auth gate: /api/me is public; if the server has auth enabled and this
+  // browser holds no valid token, park on the login overlay instead of
+  // firing a burst of 401s.
+  try {
+    const me = await api('GET', '/api/me', undefined, false, 5000);
+    if (me.auth_enabled && !me.ok) { showLogin(); return; }
+    if (me.auth_enabled && me.ok) hideLogin();
+  } catch (e) { if (e.status === 401) { showLogin(); return; } }
+  loadInfo();
+  load().then(loadSettings);
+  loadDocs(); loadJobs(); loadAudit();
+}
+document.getElementById('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+document.getElementById('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!document.getElementById('modal').classList.contains('hidden')) return;
+  if (!document.getElementById('doc-modal').classList.contains('hidden')) return;
+  closeDetail();
+});
+
+boot();
+setInterval(() => { if (!document.hidden && document.getElementById('login-back').classList.contains('hidden')) loadJobs(); }, 5000);

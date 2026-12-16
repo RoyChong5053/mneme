@@ -1,7 +1,7 @@
 package webui
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,6 +20,9 @@ import (
 
 //go:embed index.html
 var indexHTML string
+
+//go:embed static
+var staticFS embed.FS
 
 // BuildInfo is process metadata shown in the dashboard header.
 type BuildInfo struct {
@@ -98,6 +101,7 @@ func (h *Handler) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", h.serveIndex)
+	mux.HandleFunc("GET /static/", h.serveStatic)
 	mux.HandleFunc("GET /api/health", h.health)
 	mux.HandleFunc("GET /api/info", h.info)
 	mux.HandleFunc("POST /api/login", h.login)
@@ -145,6 +149,23 @@ func (h *Handler) Routes() http.Handler {
 func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, indexHTML)
+}
+
+// staticServer serves everything under static/ straight out of the binary.
+// NoCache because the assets are baked into the executable: a browser holding
+// on to an old app.css would keep rendering the previous UI after an upgrade,
+// and embed.FS gives us no ETag or Last-Modified to revalidate against.
+var staticServer = http.FileServerFS(staticFS)
+
+// serveStatic hands out the dashboard's stylesheet and script. The directory
+// itself is not listed, so only the files we ship are reachable.
+func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	staticServer.ServeHTTP(w, r)
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
