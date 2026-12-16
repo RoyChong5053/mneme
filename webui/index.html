@@ -67,6 +67,7 @@
     <button class="tab" role="tab" data-tab="recall" onclick="detailTab('recall')">Recall test</button>
     <button class="tab" role="tab" data-tab="cards" onclick="detailTab('cards')">Memory cards</button>
     <button class="tab" role="tab" data-tab="health" onclick="detailTab('health')">Health &amp; tags</button>
+    <button class="tab" role="tab" data-tab="history" onclick="detailTab('history')">History</button>
   </div>
 
   <div class="tab-pane active" data-pane="overview" role="tabpanel">
@@ -133,6 +134,60 @@
     </div>
     <div id="vd-out" class="card-out"></div>
     <div id="tag-out" class="tag-cloud"></div>
+  </div>
+
+  <div class="tab-pane" data-pane="history" role="tabpanel">
+    <div class="toolbar">
+      <div class="field grow"><label for="dh-q">Find a book / file</label>
+        <input type="text" id="dh-q" placeholder="file name, title or sha256…" onkeydown="if(event.key==='Enter'){event.preventDefault();loadDetailHistory(0)}">
+      </div>
+      <div class="field narrow"><label for="dh-op">Operation</label>
+        <select id="dh-op" onchange="loadDetailHistory(0)">
+          <option value="">all</option>
+          <option value="index">index</option>
+          <option value="reindex">reindex</option>
+          <option value="web_ingest">web_ingest</option>
+          <option value="store_memory">store_memory</option>
+          <option value="update_memory">update_memory</option>
+          <option value="delete_memory">delete_memory</option>
+          <option value="prune">prune</option>
+          <option value="delete_collection">delete_collection</option>
+        </select>
+      </div>
+      <div class="field narrow"><label for="dh-ok">Result</label>
+        <select id="dh-ok" onchange="loadDetailHistory(0)">
+          <option value="">all</option>
+          <option value="true">ok</option>
+          <option value="false">failed</option>
+        </select>
+      </div>
+      <button onclick="withBusy(this, () => loadDetailHistory(0))">Search</button>
+    </div>
+    <div id="dh-lookup"></div>
+
+    <h3 class="logs-h">Current membership <span id="dh-src-count" class="dim small"></span></h3>
+    <div class="table-wrap"><table id="dh-src-tbl">
+      <thead><tr><th>Source file</th><th class="num">Chunks</th><th>Indexed at</th><th>SHA256</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="pager" id="dh-src-pager">
+      <span class="spacer"></span>
+      <span id="dh-src-info" class="prov"></span>
+      <button id="dh-src-prev" onclick="detailSourcesGo(-1)" disabled>‹ Prev</button>
+      <button id="dh-src-next" onclick="detailSourcesGo(1)" disabled>Next ›</button>
+    </div>
+
+    <h3 class="logs-h">History <span id="dh-hist-count" class="dim small"></span></h3>
+    <div class="table-wrap"><table id="dh-hist-tbl">
+      <thead><tr><th>Time</th><th>Op</th><th>File / detail</th><th>Mode</th><th class="num">Chunks</th><th>Embedding</th><th>Result</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="pager" id="dh-hist-pager">
+      <span class="spacer"></span>
+      <span id="dh-hist-info" class="prov"></span>
+      <button id="dh-hist-prev" onclick="detailHistoryGo(-1)" disabled>‹ Prev</button>
+      <button id="dh-hist-next" onclick="detailHistoryGo(1)" disabled>Next ›</button>
+    </div>
   </div>
 </div>
 </section>

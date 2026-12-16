@@ -377,12 +377,7 @@ async function refreshCollections() {
     const b = document.createElement('button');
     b.textContent = 'Manage';
     b.onclick = () => withBusy(b, () => select(c.name));
-    const bh = document.createElement('button');
-    bh.textContent = 'History';
-    bh.title = 'Open this collection in the Logs page';
-    bh.onclick = () => openCollectionHistory(c.name);
     td.appendChild(b);
-    td.appendChild(bh);
     tr.appendChild(td);
     tb.appendChild(tr);
   }
@@ -417,6 +412,24 @@ function detailTab(tab) {
   for (const p of document.querySelectorAll('#detail .tab-pane')) {
     p.classList.toggle('active', p.dataset.pane === tab);
   }
+  if (tab === 'history') loadDetailHistory(0);
+}
+function resetDetailHistory() {
+  for (const id of ['dh-q', 'dh-op', 'dh-ok']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  const lk = document.getElementById('dh-lookup');
+  if (lk) lk.innerHTML = '';
+  for (const sel of ['#dh-hist-tbl tbody', '#dh-src-tbl tbody']) {
+    const tb = document.querySelector(sel);
+    if (tb) tb.innerHTML = '';
+  }
+  for (const id of ['dh-hist-count', 'dh-src-count', 'dh-hist-info', 'dh-src-info']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '';
+  }
+  dhHistPage = 0; dhSrcPage = 0; dhReqSeq++;
 }
 async function select(name) {
   let c;
@@ -435,6 +448,7 @@ async function select(name) {
   document.getElementById('mc-out').innerHTML = '';
   document.getElementById('vd-out').innerHTML = '';
   document.getElementById('tag-out').innerHTML = '';
+  resetDetailHistory();
   detailTab('overview');
   // highlight selected row
   for (const tr of document.querySelectorAll('#tbl tbody tr')) tr.classList.remove('sel');
@@ -1487,7 +1501,7 @@ function logsTab(tab) {
 function populateLogsCollections() {
   const sel = document.getElementById('ch-col');
   if (!sel) return;
-  const want = sel.value || window._pendingLogsCol || '';
+  const want = sel.value || '';
   // Keep the currently selected collection even if it is an orphan and no
   // longer offered by /api/collections.
   const names = (colsCache || []).map(c => c.name);
@@ -1507,30 +1521,10 @@ function fmtHistTime(ts) {
   if (!ts) return '—';
   return String(ts).replace('T', ' ').replace('Z', '').slice(0, 19);
 }
-function openCollectionHistory(name) {
-  window._pendingLogsCol = name;
-  if (location.hash === '#/logs') {
-    logsTab('collections');
-    populateLogsCollections();
-    document.getElementById('ch-col').value = name;
-    loadCollectionHistory(0);
-  } else {
-    location.hash = '#/logs';
-  }
-}
 async function loadLogsPage() {
   await loadAudit();
   populateLogsCollections();
-  const pending = window._pendingLogsCol;
-  if (pending) {
-    window._pendingLogsCol = '';
-    logsTab('collections');
-    const sel = document.getElementById('ch-col');
-    if (sel) sel.value = pending;
-    loadCollectionHistory(0);
-  } else if (logsTabCur === 'collections') {
-    loadCollectionHistory(0);
-  }
+  if (logsTabCur === 'collections') loadCollectionHistory(0);
 }
 function refreshLogsPage() {
   if (logsTabCur === 'server') return loadAudit();
@@ -1599,8 +1593,8 @@ async function loadCollectionSources(page, seq) {
     document.querySelector('#ch-src-tbl tbody').innerHTML = '<tr><td colspan="4" style="color:var(--bad)">' + esc(e.message) + '</td></tr>';
   }
 }
-function renderLookup(r) {
-  const box = document.getElementById('ch-lookup');
+function renderLookup(r, boxId) {
+  const box = document.getElementById(boxId || 'ch-lookup');
   const total = r.source_total || 0;
   let html = '';
   if (r.status === 'present') {
@@ -1669,6 +1663,119 @@ function renderCollectionSources(j) {
   const prev = document.getElementById('ch-src-prev'), next = document.getElementById('ch-src-next');
   if (prev) prev.disabled = chSrcPage <= 0;
   if (next) next.disabled = chSrcPage >= pages - 1;
+}
+
+/* ---- collection detail: History tab ---- */
+// Same data as the Logs page's collection tab, scoped to the open collection
+// (cur) and living beside Overview/Recall/Memory cards/Health in Manage.
+let dhHistPage = 0, dhHistTotal = 0, dhSrcPage = 0, dhSrcTotal = 0, dhReqSeq = 0;
+
+function detailHistoryGo(dir) {
+  const next = Math.max(0, dhHistPage + dir);
+  const pages = Math.max(1, Math.ceil(dhHistTotal / CH_PAGE_SIZE));
+  if (next >= pages) return;
+  loadDetailHistory(next);
+}
+function detailSourcesGo(dir) {
+  const next = Math.max(0, dhSrcPage + dir);
+  const pages = Math.max(1, Math.ceil(dhSrcTotal / CH_PAGE_SIZE));
+  if (next >= pages) return;
+  loadDetailSources(next, dhReqSeq);
+}
+async function loadDetailHistory(page) {
+  const col = cur;
+  if (!col) return;
+  const q = ((document.getElementById('dh-q') || {}).value || '').trim();
+  const op = (document.getElementById('dh-op') || {}).value || '';
+  const ok = (document.getElementById('dh-ok') || {}).value || '';
+  dhHistPage = page || 0;
+  const seq = ++dhReqSeq;
+  const histUrl = '/api/collections/' + encodeURIComponent(col) + '/history?limit=' + CH_PAGE_SIZE +
+    '&offset=' + (dhHistPage * CH_PAGE_SIZE) +
+    (q ? '&q=' + encodeURIComponent(q) : '') +
+    (op ? '&op=' + encodeURIComponent(op) : '') +
+    (ok ? '&ok=' + encodeURIComponent(ok) : '');
+  try {
+    const [hist, lookup] = await Promise.all([
+      api('GET', histUrl, undefined, false, 10000),
+      q ? api('GET', '/api/collections/' + encodeURIComponent(col) + '/lookup?q=' + encodeURIComponent(q), undefined, false, 10000) : Promise.resolve(null)
+    ]);
+    if (seq !== dhReqSeq) return;
+    renderDetailHistory(hist);
+    if (lookup) renderLookup(lookup, 'dh-lookup'); else document.getElementById('dh-lookup').innerHTML = '';
+    await loadDetailSources(0, seq);
+  } catch (e) {
+    if (seq !== dhReqSeq) return;
+    document.querySelector('#dh-hist-tbl tbody').innerHTML = '<tr><td colspan="7" style="color:var(--bad)">' + esc(e.message) + '</td></tr>';
+    document.querySelector('#dh-src-tbl tbody').innerHTML = '<tr><td colspan="4" class="dim">—</td></tr>';
+    document.getElementById('dh-lookup').innerHTML = '';
+  }
+}
+async function loadDetailSources(page, seq) {
+  const col = cur;
+  if (!col) return;
+  const q = ((document.getElementById('dh-q') || {}).value || '').trim();
+  dhSrcPage = page || 0;
+  const url = '/api/collections/' + encodeURIComponent(col) + '/sources?limit=' + CH_PAGE_SIZE +
+    '&offset=' + (dhSrcPage * CH_PAGE_SIZE) + (q ? '&q=' + encodeURIComponent(q) : '');
+  try {
+    const j = await api('GET', url, undefined, false, 10000);
+    if (seq != null && seq !== dhReqSeq) return;
+    dhSrcTotal = j.total || 0;
+    renderDetailSources(j);
+  } catch (e) {
+    document.querySelector('#dh-src-tbl tbody').innerHTML = '<tr><td colspan="4" style="color:var(--bad)">' + esc(e.message) + '</td></tr>';
+  }
+}
+function renderDetailHistory(j) {
+  const tb = document.querySelector('#dh-hist-tbl tbody');
+  const entries = j.entries || [];
+  dhHistTotal = j.total || 0;
+  document.getElementById('dh-hist-count').textContent = dhHistTotal ? '· ' + dhHistTotal + ' entries' : '';
+  if (!entries.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="dim">No history entries match</td></tr>';
+  } else {
+    tb.innerHTML = entries.map(en => {
+      const file = en.file ? '<span class="path" title="' + esc(en.file) + '"><b>' + esc(formBase(en.file)) + '</b></span><div class="prov">' + esc(en.file) + '</div>' : '';
+      const detail = en.file ? file : '<span class="dim">—</span>';
+      const embed = en.embed_model ? esc((en.embed_provider ? en.embed_provider + ' / ' : '') + en.embed_model) + (en.vector_dim ? ' <span class="dim">' + en.vector_dim + 'd</span>' : '') : '<span class="dim">—</span>';
+      const result = en.ok ? '<span class="badge b-on">ok</span>' : '<span class="badge b-orphan" title="' + esc(en.error || '') + '">failed</span><div class="err-text">' + esc(en.error || '') + '</div>';
+      return '<tr' + (en.ok ? '' : ' class="failed"') + '>' +
+        '<td data-label="Time">' + esc(fmtHistTime(en.ts)) + '</td>' +
+        '<td data-label="Op"><span class="op">' + esc(en.op) + '</span></td>' +
+        '<td data-label="File">' + detail + '</td>' +
+        '<td data-label="Mode">' + esc(en.mode || '—') + '</td>' +
+        '<td data-label="Chunks" class="num">' + (en.chunks != null ? fmtNum(en.chunks) : '—') + '</td>' +
+        '<td data-label="Embedding">' + embed + '</td>' +
+        '<td data-label="Result">' + result + '</td></tr>';
+    }).join('');
+  }
+  const pages = Math.max(1, Math.ceil(dhHistTotal / CH_PAGE_SIZE));
+  const info = document.getElementById('dh-hist-info');
+  if (info) info.textContent = dhHistTotal ? (dhHistPage + 1) + ' / ' + pages + ' · ' + dhHistTotal + ' total' : '';
+  const prev = document.getElementById('dh-hist-prev'), next = document.getElementById('dh-hist-next');
+  if (prev) prev.disabled = dhHistPage <= 0;
+  if (next) next.disabled = dhHistPage >= pages - 1;
+}
+function renderDetailSources(j) {
+  const tb = document.querySelector('#dh-src-tbl tbody');
+  const srcs = j.sources || [];
+  document.getElementById('dh-src-count').textContent = dhSrcTotal ? '· ' + dhSrcTotal + ' source' + (dhSrcTotal === 1 ? '' : 's') : '';
+  if (!srcs.length) {
+    tb.innerHTML = '<tr><td colspan="4" class="dim">No matching sources in this collection</td></tr>';
+  } else {
+    tb.innerHTML = srcs.map(s => '<tr>' +
+      '<td data-label="Source file"><span class="path" title="' + esc(s.name) + '"><b>' + esc(formBase(s.name)) + '</b></span><div class="prov">' + esc(s.name) + '</div></td>' +
+      '<td data-label="Chunks" class="num">' + fmtNum(s.chunks || 0) + '</td>' +
+      '<td data-label="Indexed at">' + esc(fmtHistTime(s.indexed_at)) + '</td>' +
+      '<td data-label="SHA256" class="mono">' + esc((s.sha256 || '').slice(0, 16)) + '</td></tr>').join('');
+  }
+  const pages = Math.max(1, Math.ceil(dhSrcTotal / CH_PAGE_SIZE));
+  const info = document.getElementById('dh-src-info');
+  if (info) info.textContent = dhSrcTotal ? (dhSrcPage + 1) + ' / ' + pages + ' · ' + dhSrcTotal + ' total' : '';
+  const prev = document.getElementById('dh-src-prev'), next = document.getElementById('dh-src-next');
+  if (prev) prev.disabled = dhSrcPage <= 0;
+  if (next) next.disabled = dhSrcPage >= pages - 1;
 }
 
 let booted = false;

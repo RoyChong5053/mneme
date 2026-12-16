@@ -415,7 +415,9 @@ list/search collections, edit metadata, backfill payloads, recall test with
 threshold-kill report, and an audit tail.
 Collection metadata lives in `collections.json` (server-local, gitignored).
 
-The **Logs** page has two tabs: the server log tail and **Collection history**.
+The **Logs** page has two tabs: the server log tail and **Collection history**;
+each collection's **Manage** panel also has a **History** tab beside Overview,
+Recall test, Memory cards and Health & tags.
 Collection history reads `logs/index_history.jsonl` filtered to one collection
 (index/reindex/web_ingest/memory writes/prune/delete_collection) alongside the
 collection's live catalog sources, so a file name or book title can be looked
