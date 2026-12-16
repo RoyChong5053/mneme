@@ -509,6 +509,19 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .audit-line.err { border-left-color: var(--bad); background: var(--bad-soft); }
 .a-ok { color: var(--ok); font-weight: 700; }
 .a-err { color: var(--bad); font-weight: 700; }
+.logs-h { margin: 20px 0 8px; font-size: 14px; }
+.ch-lookup {
+  margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); border-left: 3px solid var(--faint);
+  background: var(--surface-2); font-size: 13px; line-height: 1.55;
+}
+.ch-lookup.present { border-left-color: var(--ok); background: var(--ok-soft); }
+.ch-lookup.history_only { border-left-color: var(--warn); background: var(--warn-soft); }
+.ch-lookup.absent { border-left-color: var(--faint); }
+#ch-hist-tbl td, #ch-src-tbl td { overflow-wrap: anywhere; }
+#ch-hist-tbl .path { display: block; max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ch-hist-tbl .op { font-family: var(--mono); font-size: 12px; }
+#ch-hist-tbl tr.failed td { background: var(--bad-soft); }
 
 /* ---- toast ---- */
 #toast { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; z-index: 150; max-width: 380px; }

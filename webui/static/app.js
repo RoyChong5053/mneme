@@ -282,7 +282,7 @@ async function loadPage(p) {
   // the vectorize datalist read the same cache), so they need no fetch here.
   if (p === 'documents') await loadDocs();
   else if (p === 'settings') ok = await loadSettings();
-  else if (p === 'logs') await loadAudit();
+  else if (p === 'logs') await loadLogsPage();
   else if (p === 'jobs') loadJobs();
   // A failed settings fetch must not mark the page loaded forever: retrying
   // by revisiting Settings should actually retry.
@@ -323,6 +323,7 @@ async function refreshCollections() {
   // Keep an open detail panel honest after a save/delete/index finishes.
   if (cur) syncDetail(cols.find(c => c.name === cur));
   document.getElementById('col-list').innerHTML = cols.map(c => '<option value="' + esc(c.name) + '">').join('');
+  populateLogsCollections();
   tb.innerHTML = '';
   document.getElementById('col-count').textContent = cols.length + ' total · ' + cols.filter(c => c.exists).length + ' present';
   const presentCols = cols.filter(c => c.exists);
@@ -376,7 +377,12 @@ async function refreshCollections() {
     const b = document.createElement('button');
     b.textContent = 'Manage';
     b.onclick = () => withBusy(b, () => select(c.name));
+    const bh = document.createElement('button');
+    bh.textContent = 'History';
+    bh.title = 'Open this collection in the Logs page';
+    bh.onclick = () => openCollectionHistory(c.name);
     td.appendChild(b);
+    td.appendChild(bh);
     tr.appendChild(td);
     tb.appendChild(tr);
   }
@@ -1239,6 +1245,7 @@ function openIndex(path, autoPreview) {
   const base = path.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
   document.getElementById('ip-col').value = base;
   document.getElementById('ip-mode').value = 'append';
+  clearIpDup();
   updateWarn();
   if (autoPreview) preview();
 }
@@ -1258,6 +1265,47 @@ function updateWarn() {
   } else if (!known) {
     w.textContent = 'new collection "' + (col || '?') + '" will be created.';
   } else w.textContent = '';
+  scheduleIpCheck();
+}
+// Pre-vectorize duplicate check: if this exact document is already in the
+// chosen collection, say so before another embedding pass is paid for.
+let ipDupTimer = null, ipDupSeq = 0;
+function clearIpDup() {
+  ipDupSeq++;
+  if (ipDupTimer) { clearTimeout(ipDupTimer); ipDupTimer = null; }
+  const el = document.getElementById('ip-dup');
+  if (el) { el.style.display = 'none'; el.textContent = ''; el.className = 'warn-box'; }
+}
+function scheduleIpCheck() {
+  clearTimeout(ipDupTimer);
+  const col = (document.getElementById('ip-col').value || '').trim();
+  const path = ipFile;
+  if (!col || !path) { clearIpDup(); return; }
+  const seq = ++ipDupSeq;
+  ipDupTimer = setTimeout(async () => {
+    try {
+      const r = await api('GET', '/api/collections/' + encodeURIComponent(col) + '/lookup?q=' + encodeURIComponent(path), undefined, false, 8000);
+      if (seq !== ipDupSeq) return;
+      const el = document.getElementById('ip-dup');
+      if (!el) return;
+      if (r.status === 'present') {
+        const s = (r.sources || [])[0] || {};
+        el.className = 'warn-box';
+        el.textContent = '⚠ Already in "' + col + '": ' + (s.chunks || 0) + ' chunks' +
+          (s.indexed_at ? ', indexed ' + fmtHistTime(s.indexed_at) : '') +
+          '. Appending again may duplicate work — use rebuild to replace it, or close this panel if it is already there.';
+        el.style.display = '';
+      } else if (r.status === 'history_only') {
+        const en = (r.history || []).find(x => x.ok) || {};
+        el.className = 'warn-box';
+        el.textContent = 'Noted: this file was indexed before (' + (en.op || 'index') + ' ' + fmtHistTime(en.ts) + ') but is not in "' + col + '" now.';
+        el.style.display = '';
+      } else {
+        el.style.display = 'none';
+        el.textContent = '';
+      }
+    } catch (e) { if (seq === ipDupSeq) clearIpDup(); }
+  }, 350);
 }
 ['ip-col', 'ip-mode', 'ip-size', 'ip-strategy'].forEach(id => document.getElementById(id).addEventListener('input', updateWarn));
 async function preview() {
@@ -1380,7 +1428,7 @@ function refreshCurrentPage() {
   const p = (location.hash.match(/^#\/([a-z-]+)/) || [])[1] || 'collections';
   if (p === 'collections') refreshCollections();
   else if (p === 'documents') loadDocs();
-  else if (p === 'logs') loadAudit();
+  else if (p === 'logs') refreshLogsPage();
 }
 
 let auditLines = [];
@@ -1411,6 +1459,216 @@ async function loadAudit() {
     auditLines = (j.log || '').split('\n');
     renderAudit();
   } catch (e) { document.getElementById('audit').textContent = 'audit unavailable: ' + e.message; }
+}
+
+/* ---- logs: collection history ---- */
+// Two tabs share the Logs page: the server log tail (above) and the
+// collection-scoped index history. The history comes from
+// logs/index_history.jsonl, while "current membership" comes from the
+// collection's live catalog, so "was indexed before but is gone now" is
+// distinguishable from "is in the collection right now".
+let logsTabCur = 'server';
+const CH_PAGE_SIZE = 50;
+let chHistPage = 0, chHistTotal = 0, chSrcPage = 0, chSrcTotal = 0, chReqSeq = 0;
+
+function logsTab(tab) {
+  if (tab !== 'server' && tab !== 'collections') tab = 'server';
+  logsTabCur = tab;
+  for (const b of document.querySelectorAll('#page-logs .tab')) {
+    const on = b.dataset.logsTab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const p of document.querySelectorAll('#page-logs .tab-pane')) {
+    p.classList.toggle('active', p.dataset.logsPane === tab);
+  }
+  if (tab === 'collections') loadCollectionHistory(0);
+}
+function populateLogsCollections() {
+  const sel = document.getElementById('ch-col');
+  if (!sel) return;
+  const want = sel.value || window._pendingLogsCol || '';
+  // Keep the currently selected collection even if it is an orphan and no
+  // longer offered by /api/collections.
+  const names = (colsCache || []).map(c => c.name);
+  if (want && !names.includes(want)) names.push(want);
+  sel.innerHTML = names.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('');
+  if (!names.length) {
+    sel.innerHTML = '<option value="">(no collections)</option>';
+    return;
+  }
+  if (want) sel.value = want;
+}
+function formBase(p) {
+  const s = String(p || '');
+  return s.split('/').pop() || s;
+}
+function fmtHistTime(ts) {
+  if (!ts) return '—';
+  return String(ts).replace('T', ' ').replace('Z', '').slice(0, 19);
+}
+function openCollectionHistory(name) {
+  window._pendingLogsCol = name;
+  if (location.hash === '#/logs') {
+    logsTab('collections');
+    populateLogsCollections();
+    document.getElementById('ch-col').value = name;
+    loadCollectionHistory(0);
+  } else {
+    location.hash = '#/logs';
+  }
+}
+async function loadLogsPage() {
+  await loadAudit();
+  populateLogsCollections();
+  const pending = window._pendingLogsCol;
+  if (pending) {
+    window._pendingLogsCol = '';
+    logsTab('collections');
+    const sel = document.getElementById('ch-col');
+    if (sel) sel.value = pending;
+    loadCollectionHistory(0);
+  } else if (logsTabCur === 'collections') {
+    loadCollectionHistory(0);
+  }
+}
+function refreshLogsPage() {
+  if (logsTabCur === 'server') return loadAudit();
+  return loadCollectionHistory(chHistPage);
+}
+function collectionHistoryGo(dir) {
+  const next = Math.max(0, chHistPage + dir);
+  const pages = Math.max(1, Math.ceil(chHistTotal / CH_PAGE_SIZE));
+  if (next >= pages) return;
+  loadCollectionHistory(next);
+}
+function collectionSourcesGo(dir) {
+  const next = Math.max(0, chSrcPage + dir);
+  const pages = Math.max(1, Math.ceil(chSrcTotal / CH_PAGE_SIZE));
+  if (next >= pages) return;
+  loadCollectionSources(next, chReqSeq);
+}
+async function loadCollectionHistory(page) {
+  const sel = document.getElementById('ch-col');
+  const col = sel ? sel.value : '';
+  if (!col) {
+    document.querySelector('#ch-hist-tbl tbody').innerHTML = '<tr><td colspan="7" class="dim">No collection selected</td></tr>';
+    document.querySelector('#ch-src-tbl tbody').innerHTML = '<tr><td colspan="4" class="dim">No collection selected</td></tr>';
+    document.getElementById('ch-lookup').innerHTML = '';
+    return;
+  }
+  const q = ((document.getElementById('ch-q') || {}).value || '').trim();
+  const op = (document.getElementById('ch-op') || {}).value || '';
+  const ok = (document.getElementById('ch-ok') || {}).value || '';
+  chHistPage = page || 0;
+  const seq = ++chReqSeq;
+  const histUrl = '/api/collections/' + encodeURIComponent(col) + '/history?limit=' + CH_PAGE_SIZE +
+    '&offset=' + (chHistPage * CH_PAGE_SIZE) +
+    (q ? '&q=' + encodeURIComponent(q) : '') +
+    (op ? '&op=' + encodeURIComponent(op) : '') +
+    (ok ? '&ok=' + encodeURIComponent(ok) : '');
+  try {
+    const [hist, lookup] = await Promise.all([
+      api('GET', histUrl, undefined, false, 10000),
+      q ? api('GET', '/api/collections/' + encodeURIComponent(col) + '/lookup?q=' + encodeURIComponent(q), undefined, false, 10000) : Promise.resolve(null)
+    ]);
+    if (seq !== chReqSeq) return;
+    renderCollectionHistory(hist);
+    if (lookup) renderLookup(lookup); else document.getElementById('ch-lookup').innerHTML = '';
+    await loadCollectionSources(0, seq);
+  } catch (e) {
+    if (seq !== chReqSeq) return;
+    document.querySelector('#ch-hist-tbl tbody').innerHTML = '<tr><td colspan="7" style="color:var(--bad)">' + esc(e.message) + '</td></tr>';
+    document.querySelector('#ch-src-tbl tbody').innerHTML = '<tr><td colspan="4" class="dim">—</td></tr>';
+    document.getElementById('ch-lookup').innerHTML = '';
+  }
+}
+async function loadCollectionSources(page, seq) {
+  const col = (document.getElementById('ch-col') || {}).value || '';
+  if (!col) return;
+  const q = ((document.getElementById('ch-q') || {}).value || '').trim();
+  chSrcPage = page || 0;
+  const url = '/api/collections/' + encodeURIComponent(col) + '/sources?limit=' + CH_PAGE_SIZE +
+    '&offset=' + (chSrcPage * CH_PAGE_SIZE) + (q ? '&q=' + encodeURIComponent(q) : '');
+  try {
+    const j = await api('GET', url, undefined, false, 10000);
+    if (seq != null && seq !== chReqSeq) return;
+    chSrcTotal = j.total || 0;
+    renderCollectionSources(j);
+  } catch (e) {
+    document.querySelector('#ch-src-tbl tbody').innerHTML = '<tr><td colspan="4" style="color:var(--bad)">' + esc(e.message) + '</td></tr>';
+  }
+}
+function renderLookup(r) {
+  const box = document.getElementById('ch-lookup');
+  const total = r.source_total || 0;
+  let html = '';
+  if (r.status === 'present') {
+    const s = (r.sources || [])[0] || {};
+    html = '<div class="ch-lookup present"><b>✓ In collection.</b> ' + esc(r.q) + ' is currently in <b>' + esc(r.collection) + '</b>' +
+      (total > 1 ? ' (' + total + ' matching sources)' : '') +
+      ' · ' + fmtNum(s.chunks || 0) + ' chunks' +
+      (s.indexed_at ? ' · indexed ' + esc(fmtHistTime(s.indexed_at)) : '') +
+      '<div class="prov">' + esc(s.name || '') + '</div></div>';
+  } else if (r.status === 'history_only') {
+    const en = (r.history || []).find(x => x.ok) || (r.history || [])[0] || {};
+    html = '<div class="ch-lookup history_only"><b>⚠ Not in the collection now.</b> ' + esc(r.q) +
+      ' was indexed before (last ' + esc(en.op || '?') + ' ' + esc(fmtHistTime(en.ts)) +
+      (en.chunks ? ', ' + en.chunks + ' chunks' : '') + ') but is not in <b>' + esc(r.collection) + '</b> any more.</div>';
+  } else {
+    html = '<div class="ch-lookup absent"><b>Not found.</b> No current source or history entry for ' + esc(r.q) + ' in <b>' + esc(r.collection) + '</b>.</div>';
+  }
+  box.innerHTML = html;
+}
+function renderCollectionHistory(j) {
+  const tb = document.querySelector('#ch-hist-tbl tbody');
+  const entries = j.entries || [];
+  chHistTotal = j.total || 0;
+  document.getElementById('ch-hist-count').textContent = chHistTotal ? '· ' + chHistTotal + ' entries' : '';
+  if (!entries.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="dim">No history entries match</td></tr>';
+  } else {
+    tb.innerHTML = entries.map(en => {
+      const file = en.file ? '<span class="path" title="' + esc(en.file) + '"><b>' + esc(formBase(en.file)) + '</b></span><div class="prov">' + esc(en.file) + '</div>' : '';
+      const detail = en.file ? file : '<span class="dim">—</span>';
+      const embed = en.embed_model ? esc((en.embed_provider ? en.embed_provider + ' / ' : '') + en.embed_model) + (en.vector_dim ? ' <span class="dim">' + en.vector_dim + 'd</span>' : '') : '<span class="dim">—</span>';
+      const result = en.ok ? '<span class="badge b-on">ok</span>' : '<span class="badge b-orphan" title="' + esc(en.error || '') + '">failed</span><div class="err-text">' + esc(en.error || '') + '</div>';
+      return '<tr' + (en.ok ? '' : ' class="failed"') + '>' +
+        '<td data-label="Time">' + esc(fmtHistTime(en.ts)) + '</td>' +
+        '<td data-label="Op"><span class="op">' + esc(en.op) + '</span></td>' +
+        '<td data-label="File">' + detail + '</td>' +
+        '<td data-label="Mode">' + esc(en.mode || '—') + '</td>' +
+        '<td data-label="Chunks" class="num">' + (en.chunks != null ? fmtNum(en.chunks) : '—') + '</td>' +
+        '<td data-label="Embedding">' + embed + '</td>' +
+        '<td data-label="Result">' + result + '</td></tr>';
+    }).join('');
+  }
+  const pages = Math.max(1, Math.ceil(chHistTotal / CH_PAGE_SIZE));
+  const info = document.getElementById('ch-hist-info');
+  if (info) info.textContent = chHistTotal ? (chHistPage + 1) + ' / ' + pages + ' · ' + chHistTotal + ' total' : '';
+  const prev = document.getElementById('ch-hist-prev'), next = document.getElementById('ch-hist-next');
+  if (prev) prev.disabled = chHistPage <= 0;
+  if (next) next.disabled = chHistPage >= pages - 1;
+}
+function renderCollectionSources(j) {
+  const tb = document.querySelector('#ch-src-tbl tbody');
+  const srcs = j.sources || [];
+  document.getElementById('ch-src-count').textContent = chSrcTotal ? '· ' + chSrcTotal + ' source' + (chSrcTotal === 1 ? '' : 's') : '';
+  if (!srcs.length) {
+    tb.innerHTML = '<tr><td colspan="4" class="dim">No matching sources in this collection</td></tr>';
+  } else {
+    tb.innerHTML = srcs.map(s => '<tr>' +
+      '<td data-label="Source file"><span class="path" title="' + esc(s.name) + '"><b>' + esc(formBase(s.name)) + '</b></span><div class="prov">' + esc(s.name) + '</div></td>' +
+      '<td data-label="Chunks" class="num">' + fmtNum(s.chunks || 0) + '</td>' +
+      '<td data-label="Indexed at">' + esc(fmtHistTime(s.indexed_at)) + '</td>' +
+      '<td data-label="SHA256" class="mono">' + esc((s.sha256 || '').slice(0, 16)) + '</td></tr>').join('');
+  }
+  const pages = Math.max(1, Math.ceil(chSrcTotal / CH_PAGE_SIZE));
+  const info = document.getElementById('ch-src-info');
+  if (info) info.textContent = chSrcTotal ? (chSrcPage + 1) + ' / ' + pages + ' · ' + chSrcTotal + ' total' : '';
+  const prev = document.getElementById('ch-src-prev'), next = document.getElementById('ch-src-next');
+  if (prev) prev.disabled = chSrcPage <= 0;
+  if (next) next.disabled = chSrcPage >= pages - 1;
 }
 
 let booted = false;

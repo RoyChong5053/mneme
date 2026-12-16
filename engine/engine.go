@@ -1507,6 +1507,7 @@ func (e *Engine) StoreMemory(text, collectionID string, metadata map[string]stri
 		Chunks:         res.ChunksIndexed,
 	}, BackendVectra)
 	e.writeVaultManifest(scope)
+	e.recordHistory("store_memory", path, hex.EncodeToString(sum[:]), scope, "", res.ChunksIndexed, nil)
 	return res, nil
 }
 
@@ -1866,8 +1867,11 @@ func (e *Engine) DeleteMemory(collectionID string, filter map[string]any) (int, 
 		return 0, fmt.Errorf("failed to get collection info after delete: %w", err)
 	}
 	afterCount := info.ChunkCount
-
-	return beforeCount - afterCount, nil
+	deleted := beforeCount - afterCount
+	if deleted > 0 {
+		e.recordHistory("delete_memory", "", "", collectionID, "", deleted, nil)
+	}
+	return deleted, nil
 }
 
 // CollectionDetail merges live store stats with registry metadata.

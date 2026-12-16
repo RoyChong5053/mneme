@@ -415,6 +415,16 @@ list/search collections, edit metadata, backfill payloads, recall test with
 threshold-kill report, and an audit tail.
 Collection metadata lives in `collections.json` (server-local, gitignored).
 
+The **Logs** page has two tabs: the server log tail and **Collection history**.
+Collection history reads `logs/index_history.jsonl` filtered to one collection
+(index/reindex/web_ingest/memory writes/prune/delete_collection) alongside the
+collection's live catalog sources, so a file name or book title can be looked
+up directly: "currently in the collection" (`N chunks`, `indexed_at`),
+"indexed before but no longer present", or "never indexed". The vectorize
+drawer runs the same lookup before submitting and warns when the document is
+already in the target collection. Endpoints:
+`/api/collections/{name}/history`, `/sources`, and `/lookup?q=`.
+
 ### Admin login (optional, one-api style)
 
 Set both `admin.username` and `admin.password_sha256` in `config.yaml`

@@ -116,6 +116,9 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/collections/{name}/search", h.requireAuth(h.search))
 	mux.HandleFunc("GET /api/files", h.requireAuth(h.handleFiles))
 	mux.HandleFunc("GET /api/files/history", h.requireAuth(h.handleFileHistory))
+	mux.HandleFunc("GET /api/collections/{name}/history", h.requireAuth(h.handleCollectionHistory))
+	mux.HandleFunc("GET /api/collections/{name}/sources", h.requireAuth(h.handleCollectionSources))
+	mux.HandleFunc("GET /api/collections/{name}/lookup", h.requireAuth(h.handleCollectionLookup))
 	mux.HandleFunc("GET /api/files/recent-uploads", h.requireAuth(h.handleRecentUploads))
 	mux.HandleFunc("POST /api/upload", h.requireAuth(h.handleUpload))
 	// The documents vault: the raw-text corpus. The listing comes from the

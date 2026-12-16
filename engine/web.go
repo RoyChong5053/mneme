@@ -125,6 +125,7 @@ func (e *Engine) IngestWebDocument(collectionID string, doc WebDocument, _ WebIn
 		Chunks:         res.ChunksIndexed,
 	}, BackendVectra)
 	e.writeVaultManifest(collectionID)
+	e.recordHistory("web_ingest", path, sha, collectionID, "", res.ChunksIndexed, nil)
 	return &WebIngestResult{
 		Collection:    collectionID,
 		ChunksIndexed: res.ChunksIndexed,

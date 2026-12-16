@@ -153,6 +153,9 @@ func (e *Engine) PruneCollection(name string) (int, error) {
 		})
 	}
 	e.writeVaultManifest(name)
+	if n > 0 {
+		e.recordHistory("prune", "", "", name, "", n, nil)
+	}
 	return n, nil
 }
 
