@@ -122,7 +122,7 @@ func main() {
 	// (systemd journal / /tmp), which is volatile and/or root-owned.
 	auditPath := cfg.AuditPath
 	if auditPath == "" {
-		auditPath = filepath.Join("logs", "rag-mcp.log")
+		auditPath = filepath.Join("logs", "mneme.log")
 	}
 	if !filepath.IsAbs(auditPath) {
 		auditPath = filepath.Join(cfgDir, auditPath)
@@ -233,7 +233,7 @@ func main() {
 	http.HandleFunc("/mcp", mcpServer.HandleMCP)
 
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
-	log.Printf("RAG MCP Server %s (%s) starting on %s", ver, com, addr)
+	log.Printf("mneme %s (%s) starting on %s", ver, com, addr)
 	log.Printf("MCP endpoint: http://%s/mcp", addr)
 	log.Printf("one-api: %s", cfg.OneAPI.BaseURL)
 	log.Printf("Storage backend: %s (vectra_dir=%s)", cfg.Storage.Backend, eng.Config().VectraDir)

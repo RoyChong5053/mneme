@@ -26,7 +26,7 @@ type RerankClient struct {
 	httpClient *http.Client
 
 	// timeout is the TOTAL budget for one logical rerank across retries. Like
-	// the embedding client it stays above one-api's failover window so rag-mcp
+	// the embedding client it stays above one-api's failover window so mneme
 	// never cancels mid-failover.
 	timeout time.Duration
 }
@@ -113,7 +113,7 @@ const (
 // Rerank reranks documents against a query. Failure is fail-open at the call
 // site (the search keeps vector order), so this only reports the error. The
 // client never cancels one-api mid-failover; one-api owns channel selection and
-// penalizes bad channels only when it — not rag-mcp — returns the error.
+// penalizes bad channels only when it — not mneme — returns the error.
 func (c *RerankClient) Rerank(query string, documents []string, topN int) ([]RerankResult, error) {
 	if len(documents) == 0 {
 		return nil, nil

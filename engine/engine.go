@@ -72,7 +72,7 @@ type EngineConfig struct {
 	RerankModel     string
 	APIKey          string
 	// EmbedTimeout/RerankTimeout are the total per-call budgets for one-api.
-	// They must exceed one-api's own channel-failover window; rag-mcp never
+	// They must exceed one-api's own channel-failover window; mneme never
 	// cancels mid-failover. 0 = defaultOneAPITimeout (180s).
 	//
 	// EmbedTimeout is the interactive budget (a recall has a user waiting).

@@ -26,7 +26,7 @@ type EmbeddingClient struct {
 	// It must stay comfortably above one-api's own channel-failover window:
 	// cancelling mid-failover makes one-api see context.Canceled and treat the
 	// request as a user abort — it then neither tries another channel nor
-	// penalizes the bad one (see one-api controller/relay.go). rag-mcp never
+	// penalizes the bad one (see one-api controller/relay.go). mneme never
 	// cancels early; one-api decides.
 	//
 	// This is the INTERACTIVE budget: a user is waiting for a recall, so it
@@ -68,7 +68,7 @@ const (
 
 // defaultOneAPITimeout is the total per-call budget for embed/rerank when the
 // config leaves it unset. It is deliberately larger than one-api's per-attempt
-// RELAY_TIMEOUT (120s) so one-api gets its fallback chances before rag-mcp
+// RELAY_TIMEOUT (120s) so one-api gets its fallback chances before mneme
 // reports "unavailable" and lets the frontend fail open.
 const defaultOneAPITimeout = 180 * time.Second
 
@@ -363,7 +363,7 @@ func retryable(err error) bool {
 // and only while time remains. It never cancels one-api mid-failover: one-api
 // owns upstream channel selection, and a client-side cancel makes it treat the
 // request as an user abort (context.Canceled) — no channel fallback, no health
-// penalty. So rag-mcp waits the full budget, then reports "unavailable" and
+// penalty. So mneme waits the full budget, then reports "unavailable" and
 // lets the frontend fail open.
 //
 // The budget depends on the class: an interactive query keeps the short
@@ -410,7 +410,7 @@ func (c *EmbeddingClient) callWithRetry(baseURL string, req EmbeddingRequest, cl
 	if err == nil {
 		return nil, fmt.Errorf("embedding unavailable: budget of %.0fs exhausted", budget.Seconds())
 	}
-	return nil, fmt.Errorf("embedding unavailable after %.0fs (one-api did not complete; rag-mcp did not cancel early): %w", budget.Seconds(), err)
+	return nil, fmt.Errorf("embedding unavailable after %.0fs (one-api did not complete; mneme did not cancel early): %w", budget.Seconds(), err)
 }
 
 // callEndpointWithBudget runs one HTTP attempt under the remaining slice of the
