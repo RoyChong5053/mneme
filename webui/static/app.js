@@ -509,12 +509,15 @@ async function testRecall() {
       const d = document.createElement('div');
       d.className = 'result-card';
       const pct = Math.max(0, Math.min(100, Math.round((Number(x.score) || 0) * 100)));
+      // Score tint: strong matches green, weak ones fade, so ranking is
+      // visible before any number is read.
+      const tone = pct >= 70 ? 'hi' : pct >= 40 ? '' : 'lo';
       const head = '<div class="r-head"><span class="rank">#' + rank + '</span><span class="score">' + Number(x.score).toFixed(3) + '</span>'
         + (x.id ? '<span class="col-id">' + esc(x.id) + '</span>' : '')
         + (x.hash ? '<span class="dim">' + esc(x.hash) + '</span>' : '')
         + (x.source ? '<span class="dim">' + esc(x.source) + (x.chunk_index ? '#' + x.chunk_index : '') + '</span>' : '')
         + (x.tags && x.tags.length ? '<span class="badge">' + esc(x.tags.join(', ')) + '</span>' : '')
-        + '</div><div class="scorebar"><i style="width:' + pct + '%"></i></div>';
+        + '</div><div class="scorebar"><i class="' + tone + '" style="width:' + pct + '%"></i></div>';
       d.innerHTML = head + esc(x.text || '');
       if (x.id) {
         d.dataset.cardId = x.id;
@@ -534,16 +537,19 @@ async function testRecall() {
       box.appendChild(d);
     }
     if (r.killed && r.killed.length) {
-      const h = document.createElement('div');
-      h.className = 'killed-head';
-      h.textContent = r.killed.length + ' killed by threshold:';
-      kb.appendChild(h);
+      // Collapsed by default: threshold kills are diagnostics, not results.
+      const det = document.createElement('details');
+      det.className = 'killed-box';
+      const h = document.createElement('summary');
+      h.textContent = r.killed.length + ' killed by threshold';
+      det.appendChild(h);
       for (const x of r.killed) {
         const d = document.createElement('div');
         d.className = 'killed-line';
         d.textContent = '[' + Number(x.score).toFixed(3) + '] ' + x.text;
-        kb.appendChild(d);
+        det.appendChild(d);
       }
+      kb.appendChild(det);
     }
   } catch (e) { box.textContent = 'search failed: ' + e.message; }
 }
@@ -1284,6 +1290,29 @@ async function toggleHistory(path, tr) {
     td.innerHTML = items.map(en => '<div class="prov">' + esc(en.ts.replace('T', ' ').slice(0, 19)) + ' · <b>' + esc(en.op) + '</b>' + (en.collection ? ' → ' + esc(en.collection) : '') + (en.backend ? ' [' + esc(en.backend) + ']' : '') + (en.embed_provider ? ' · ' + esc(en.embed_provider) + '/' + esc(en.embed_model || '?') : '') + (en.chunks ? ' · ' + en.chunks + ' chunks' : '') + (en.ok ? '' : ' · <span style="color:var(--bad)">' + esc(en.error || 'failed') + '</span>') + '</div>').join('');
   } catch (e) { td.innerHTML = '<small style="color:var(--bad)">' + esc(e.message) + '</small>'; }
 }
+/* ---- upload dropzone: the native file input is hidden inside a label, so
+   clicking the label opens the picker and dropping onto it fills the input.
+   The label text always names what would be uploaded. ---- */
+function syncUpLabel() {
+  const inp = document.getElementById('up-file');
+  const lab = document.getElementById('up-zone-label');
+  if (!lab || !inp) return;
+  lab.textContent = inp.files.length ? inp.files[0].name : 'Drop a file or click to choose';
+}
+(function wireDropzone() {
+  const zone = document.getElementById('up-zone');
+  const inp = document.getElementById('up-file');
+  if (!zone || !inp) return;
+  inp.addEventListener('change', syncUpLabel);
+  for (const ev of ['dragenter', 'dragover']) zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add('drag'); });
+  for (const ev of ['dragleave', 'drop']) zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.remove('drag'); });
+  zone.addEventListener('drop', e => {
+    if (e.dataTransfer && e.dataTransfer.files.length) {
+      inp.files = e.dataTransfer.files;
+      syncUpLabel();
+    }
+  });
+})();
 async function upload() {
   const inp = document.getElementById('up-file');
   if (!inp.files.length) { toast('pick a file first', 'err'); return; }
@@ -1295,6 +1324,7 @@ async function upload() {
     const r = await api('POST', '/api/documents/upload', fd, true, 120000);
     toast(r.deduped ? 'already in the vault: ' + r.path : 'filed: ' + r.path);
     inp.value = '';
+    syncUpLabel();
     if (tagsInp) tagsInp.value = '';
     loadDocs(0); // newest first: jump back to page 1 so the filing is visible
     loadFacets(); // a new document may have brought a new tag
@@ -1457,29 +1487,39 @@ function renderJobs() {
   if (!jobsCache.length) { box.innerHTML = '<div class="empty">No jobs yet</div>'; return; }
   if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs match this filter</div>'; return; }
   box.innerHTML = '';
+  // Four aligned rows per card — identity, target, progress, meta — instead of
+  // a 12px paragraph stacked with <br>.
   for (const j of jobs.slice(0, 50)) {
     const d = document.createElement('div');
     d.className = 'job ' + (j.state === 'done' ? 'done' : j.state === 'error' ? 'error' : '');
     const dot = j.state === 'running' ? 'run' : j.state === 'queued' ? 'queued' : j.state === 'done' ? 'done' : 'error';
+    const stateBadge = j.state === 'running' ? 'b-new' : j.state === 'queued' ? 'b-stale' : j.state === 'done' ? 'b-on' : 'b-err';
     const dotHtml = '<span class="job-dot ' + dot + '" title="' + esc(j.state) + '"></span>';
-    const times = '<small>' + esc(j.created_at ? 'started ' + fmtJobTime(j.created_at) : '')
+    const times = '<small class="job-times">' + esc(j.created_at ? 'started ' + fmtJobTime(j.created_at) : '')
       + (j.finished_at ? ' · finished ' + fmtJobTime(j.finished_at) : '') + '</small>';
+    const topHtml = extra => '<div class="job-top">' + dotHtml + '<b>' + esc(j.id) + '</b>' + extra
+      + '<span class="badge ' + stateBadge + '">' + esc(j.state) + '</span>'
+      + (j.stage ? '<span class="job-stage">' + esc(j.stage) + '</span>' : '')
+      + times + '</div>';
     if (j.kind === 'web') {
       const pct = j.pages_total ? Math.round(j.pages_done / j.pages_total * 100) : (j.state === 'done' ? 100 : 0);
-      d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> <span class="badge b-on">web</span> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
-        esc(j.label || '(web search)') + ' → ' + esc(j.collection || 'web_cache') +
+      d.innerHTML = topHtml('<span class="badge b-vec">web</span>') +
+        '<div class="job-mid">' + esc(j.label || '(web search)') + '<span class="dim">→</span>' + esc(j.collection || 'web_cache') + '</div>' +
         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-        '<small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages (' + pct + '%)' +
-        (j.chunks ? ' · ' + j.chunks + ' chunks' : '') +
-        (j.error ? '<br><span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</small> ' + times;
+        '<div class="job-meta"><small>' + (j.pages_done || 0) + '/' + (j.pages_total || '…') + ' pages (' + pct + '%)' +
+        (j.chunks ? ' · ' + j.chunks + ' chunks' : '') + '</small>' +
+        (j.error ? '<span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</div>';
       box.appendChild(d);
       continue;
     }
     const pct = j.total_chunks ? Math.round(j.done_chunks / j.total_chunks * 100) : (j.state === 'done' ? 100 : 0);
-    d.innerHTML = dotHtml + '<b>' + esc(j.id) + '</b> ' + esc(j.state) + ' <small>' + esc(j.stage) + '</small><br>' +
-      esc(j.collection) + (j.backend ? ' <span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') + (j.rebuild ? ' (rebuild)' : '') + '<br><small>' + esc((j.file || '').split('/').pop()) + '</small>' +
+    d.innerHTML = topHtml(j.backend ? '<span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') +
+      '<div class="job-mid">' + esc(j.collection) + (j.rebuild ? '<span class="dim">(rebuild)</span>' : '') +
+      '<small>' + esc((j.file || '').split('/').pop()) + '</small></div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-      '<small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks (' + pct + '%)' + (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + (j.error ? '<br><span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</small> ' + times;
+      '<div class="job-meta"><small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks (' + pct + '%)' +
+      (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + '</small>' +
+      (j.error ? '<span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</div>';
     box.appendChild(d);
   }
 }

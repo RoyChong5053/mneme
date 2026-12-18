@@ -1,17 +1,20 @@
 :root {
   color-scheme: dark;
-  --bg: #0e1116;
-  --surface: #151a21;
-  --surface-2: #1a212b;
-  --surface-hover: #202836;
-  --border: #29313d;
-  --border-strong: #3a4555;
-  --text: #dde5ee;
-  --muted: #a3b3c4;
-  --faint: #8293a6;
-  --accent: #5b9cf5;
-  --accent-strong: #2f6fd6;
-  --accent-soft: rgba(91, 156, 245, .15);
+  --bg: #0b0e13;
+  --surface: #141922;
+  --surface-2: #1c2230;
+  --surface-hover: #242c3a;
+  --border: #242b37;
+  --border-strong: #374152;
+  --text: #e6ebf2;
+  --muted: #9aa8ba;
+  --faint: #7b8a9c;
+  /* Indigo identity: distinct from the cyan info state and the green ok state,
+     so hue still reads as meaning rather than decoration. */
+  --accent: #818cf8;
+  --accent-strong: #6366f1;
+  --accent-2: #8b5cf6;
+  --accent-soft: rgba(99, 102, 241, .16);
   --ok: #4cc38a;
   --ok-soft: rgba(76, 195, 138, .13);
   --warn: #e5ab3d;
@@ -29,18 +32,19 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #f4f6f9;
+    --bg: #f2f4f8;
     --surface: #ffffff;
-    --surface-2: #f1f4f8;
-    --surface-hover: #e7ecf3;
-    --border: #dce3ec;
-    --border-strong: #c3cedb;
+    --surface-2: #eef1f6;
+    --surface-hover: #e4e9f1;
+    --border: #e2e7f0;
+    --border-strong: #c9d2df;
     --text: #18212c;
     --muted: #526174;
     --faint: #6b7c90;
-    --accent: #2468d6;
-    --accent-strong: #1d5cc2;
-    --accent-soft: rgba(36, 104, 214, .1);
+    --accent: #4f46e5;
+    --accent-strong: #4338ca;
+    --accent-2: #7c3aed;
+    --accent-soft: rgba(79, 70, 229, .1);
     --ok: #157a4a;
     --ok-soft: rgba(21, 122, 74, .1);
     --warn: #9a6200;
@@ -54,15 +58,21 @@
 }
 * { box-sizing: border-box; }
 body {
-  font-family: var(--font); background: var(--bg); color: var(--text);
+  font-family: var(--font); background-color: var(--bg); color: var(--text);
   margin: 0; padding: 0 0 env(safe-area-inset-bottom); overflow-x: clip;
   font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  /* One soft accent glow at the top edge so the page is not a flat gray field. */
+  background-image: radial-gradient(900px 420px at 12% -120px, rgba(99, 102, 241, .09), transparent 65%);
+  background-attachment: fixed;
 }
-#layout { display: flex; align-items: stretch; gap: 20px; padding: 20px; max-width: 1560px; margin: 0 auto; min-width: 0; overflow-x: clip; }
-#main { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
-h2 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
-h3 { font-size: 16px; font-weight: 650; }
+/* Flush two-column shell: the nav is a full-height column divided by a single
+   hairline, not a floating card. Panels keep their hairline; everything nested
+   inside them loses its border and relies on background steps instead. */
+#layout { display: flex; align-items: stretch; gap: 0; padding: 0 24px; max-width: 1560px; margin: 0 auto; min-width: 0; overflow-x: clip; }
+#main { flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 20px 0 56px 24px; }
+h1 { font-size: 21px; font-weight: 700; margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -.015em; }
+h3 { font-size: 15.5px; font-weight: 700; }
 a { color: var(--accent); }
 .dim { color: var(--muted); }
 .faint { color: var(--faint); }
@@ -73,15 +83,23 @@ a { color: var(--accent); }
 /* ---- console header + health ---- */
 /* The product name and what this console is for sit at the top of the page,
    not in the nav: the first thing you read is what the UI does. */
+/* One slim toolbar row: mark + name + one-line purpose, meta right-aligned.
+   The long "what is this console" paragraph lives in the help tooltip. */
 .console-head {
-  display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
-  padding: 4px 2px 16px; margin: 0;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 2px 2px 14px; margin: 0;
   border-bottom: 1px solid var(--border);
 }
-.console-id { min-width: 0; flex: 1 1 420px; }
-.console-id h1 { font-size: 26px; letter-spacing: -.025em; line-height: 1.2; }
-.console-desc { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; max-width: 78ch; }
-.console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 5px; }
+.console-id { min-width: 0; flex: 1 1 320px; }
+.console-id h1 { display: flex; align-items: center; gap: 10px; font-size: 21px; letter-spacing: -.02em; line-height: 1.25; }
+.brand-mark {
+  width: 28px; height: 28px; flex: none; border-radius: 8px; color: #fff;
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent-2));
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.brand-mark svg { width: 15px; height: 15px; }
+.console-desc { margin: 3px 0 0; color: var(--muted); font-size: 13px; max-width: 72ch; }
+.console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .nav-toggle { margin-top: 2px; flex: none; }
 #layout.nav-collapsed #nav { display: none; }
 /* Backdrop for the mobile nav drawer; inert on desktop. */
@@ -111,14 +129,14 @@ a { color: var(--accent); }
    column; the Jobs item doubles as the console's activity light — a badge
    counts active jobs and breathes while one runs, so "the indexer is alive"
    reads from any page without a permanent sidebar. */
-/* Same height as the page column: on short pages the nav ends where the
-   content ends; on long pages it caps at the viewport and stays sticky. */
+/* Full-height sticky column divided by one hairline on the right: the nav is
+   part of the shell, not a card floating over the page. */
 #nav {
-  flex: 0 0 208px; position: sticky; top: 20px; align-self: stretch;
-  height: auto; max-height: calc(100vh - 40px); overflow: hidden;
+  flex: 0 0 212px; position: sticky; top: 0; align-self: flex-start;
+  height: 100vh; overflow: hidden;
   display: flex; flex-direction: column; gap: 12px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 14px 12px; min-width: 0;
+  background: transparent; border: none; border-right: 1px solid var(--border);
+  border-radius: 0; padding: 22px 18px 22px 0; min-width: 0;
 }
 .nav-items { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; }
 /* Settings is a destination, not a daily workspace: pin it to the bottom. */
@@ -184,7 +202,7 @@ button.help:hover { color: var(--text); border-color: var(--accent); }
 .pane-head .sub .help { vertical-align: -2px; }
 .maintenance-grid { display: grid; gap: 14px; }
 .maint-card {
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  border: none; border-radius: var(--radius-sm);
   background: var(--surface-2); padding: 16px 18px;
 }
 .maint-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
@@ -197,14 +215,20 @@ button.help:hover { color: var(--text); border-color: var(--accent); }
    collided with the same colour on success badges and finished jobs. */
 .prov { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
 .prov b { color: var(--text); font-weight: 600; }
-.prov-block { border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius); padding: 12px 14px; margin-top: 12px; }
+.prov-block { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px 14px; margin-top: 12px; }
 .prov-title { font-size: 13px; font-weight: 650; color: var(--text); margin-bottom: 8px; }
 
 /* ---- stats ---- */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 2px 0 14px; }
-.stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
-.stat b { display: block; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+/* A hairline-separated KPI strip rather than four bordered tiles: the numbers
+   are the content, the boxes were heavier than the data. */
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1px; background: var(--border); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); overflow: hidden; margin: 2px 0 14px;
+}
+.stat { background: var(--surface-2); padding: 10px 14px; }
+.stat b { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat span { font-size: 12px; color: var(--muted); }
 .stat.warn b { color: var(--warn); }
 
 /* ---- buttons ---- */
@@ -219,9 +243,14 @@ button:active { transform: translateY(1px); filter: brightness(1.2); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: .45; cursor: default; }
 button svg { width: 15px; height: 15px; flex: none; }
-button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 650; }
-button.primary:hover { background: var(--accent); border-color: var(--accent); }
-button.danger { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+button.primary {
+  background: linear-gradient(120deg, var(--accent-strong), var(--accent-2));
+  border-color: transparent; color: #fff; font-weight: 650;
+}
+button.primary:hover { filter: brightness(1.12); }
+/* Destructive actions are ghosts: a filled red block on every card turns the
+   page into an alarm panel. The red border carries the warning instead. */
+button.danger { background: transparent; border-color: var(--border-strong); color: var(--bad); }
 button.danger:hover { background: var(--bad-soft); border-color: var(--bad); }
 button.icon { width: 34px; height: 34px; padding: 0; flex: none; }
 button.busy { cursor: progress; opacity: .8; }
@@ -241,11 +270,30 @@ input[type=text], input[type=number], input[type=password], textarea, select {
 }
 input[type=text], input[type=password], textarea { width: 100%; }
 input[type=number] { width: 110px; }
+/* Native selects keep the browser's arrow, which never matches the rest of the
+   chrome. Draw our own chevron so every control reads as one family. */
+select {
+  appearance: none; -webkit-appearance: none;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%238b98a9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>');
+  background-repeat: no-repeat; background-position: right 10px center;
+  padding-right: 30px;
+}
 input:hover, select:hover, textarea:hover { border-color: var(--faint); }
 input:focus, select:focus, textarea:focus {
   border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none;
 }
-input[type=file] { font-size: 13px; color: var(--muted); }
+/* The native file input's "Choose File / No file chosen" chrome is the most
+   off-model element in the UI; it is hidden inside a styled dropzone label. */
+.dropzone {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 7px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm);
+  font-size: 12.5px; color: var(--muted); cursor: pointer;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.dropzone:hover, .dropzone.drag { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.dropzone svg { width: 15px; height: 15px; flex: none; }
+.dropzone span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dropzone input[type=file] { display: none; }
 .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; }
 .row > span, .row > label { min-width: 0; max-width: 100%; }
 /* The one input in a toolbar row takes the slack. */
@@ -254,12 +302,19 @@ input[type=file] { font-size: 13px; color: var(--muted); }
   font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
   letter-spacing: .07em; margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--border);
 }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 16px; align-items: end; }
+/* Fields align at the top edge: with `end`, read-only values and badges in a
+   short field floated detached from everything around them. */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 16px; align-items: start; }
 .form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.field > label, .field > .field-label { margin: 0; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
-.field > label.toggle { text-transform: none; letter-spacing: normal; font-weight: 400; }
+/* Sentence-case labels: uppercase micro-type everywhere is the loudest
+   template tell. Uppercase is reserved for table headers and group titles. */
+.field > label, .field > .field-label { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.field > label.toggle { font-weight: 400; }
 .field input[type=number], .field select, .field input[type=text], .field textarea { width: 100%; }
+/* A number field never needs a full grid track: "10" in a 320px box reads as
+   broken layout. Cap it and let the track breathe. */
+.field input[type=number] { max-width: 120px; }
 .field .hint { font-size: 11px; color: var(--muted); }
 .field.narrow { max-width: 240px; }
 .field.grow { flex: 1 1 240px; }
@@ -336,17 +391,29 @@ th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--bord
   min-width: 0; max-width: 100%;
 }
 #ftbl { min-width: 560px; }
+/* Row actions are quiet until hovered: four equal bordered buttons per row
+   made the library table read as a control panel. */
+#ftbl td:last-child button {
+  background: transparent; border-color: transparent; color: var(--muted);
+  padding: 4px 8px; font-size: 12.5px;
+}
+#ftbl td:last-child button:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); }
 th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 650; }
 tbody tr { transition: background .08s; }
 tbody tr:hover { background: var(--surface-2); }
 tr.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 tr.orphan td:first-child { color: var(--warn); }
 tr.disabled td:first-child { color: var(--faint); text-decoration: line-through; }
+/* IDs are neutral mono chips: green here read as "healthy" and collided with
+   the ok/enabled status colour. Hue now means state, nothing else. */
 .col-id {
-  font: 12px var(--mono); color: #7fe0ab; background: rgba(76, 195, 138, .12);
-  border: 1px solid rgba(76, 195, 138, .4); border-radius: 5px; padding: 1px 6px;
+  font: 12px var(--mono); color: var(--muted); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px;
   white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block;
 }
+/* Provenance is a tooltip away (the cell carries the full text); one ellipsised
+   line keeps the row height and the eye on name + state. */
+#tbl td.prov .prov-line:nth-child(2) { display: none; }
 .cname { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; word-break: break-word; min-width: 0; max-width: 100%; }
 
 /* ---- badges / pills ---- */
@@ -365,6 +432,8 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .b-new, .b-vec { color: var(--info); border-color: rgba(124, 196, 232, .45); background: var(--info-soft); }
 .b-new::before, .b-vec::before { background: var(--info); }
 .b-unk, .b-off { color: var(--faint); }
+.b-err { color: var(--bad); border-color: rgba(242, 113, 113, .5); background: var(--bad-soft); }
+.b-err::before { background: var(--bad); }
 
 /* ---- skeleton / empty ---- */
 .skel {
@@ -399,10 +468,17 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .result-card .r-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 6px; white-space: normal; }
 .result-card .rank { font-family: var(--mono); color: var(--faint); font-size: 12px; }
 .result-card .score { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+/* Score colour encodes confidence: strong matches green, weak ones fade out,
+   so the eye ranks results before reading a single number. */
 .scorebar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin: 6px 0 8px; }
 .scorebar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
-#killed .killed-head { color: var(--warn); font-weight: 650; margin-top: 14px; }
+.scorebar i.hi { background: var(--ok); }
+.scorebar i.lo { background: var(--faint); }
 #killed div.killed-line { border-left: 3px solid var(--warn); margin: 8px 0; padding: 6px 10px; background: var(--surface-2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Threshold kills are diagnostic noise on a results page: collapsed by
+   default behind one line, same information, one third of the height. */
+#killed details.killed-box summary { color: var(--warn); font-weight: 650; margin-top: 14px; cursor: pointer; font-size: 13px; }
+#killed details.killed-box[open] summary { margin-bottom: 4px; }
 #preview-out div, #mc-out > div {
   border-left: 3px solid var(--accent); margin: 8px 0; padding: 8px 10px;
   background: var(--surface-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -427,9 +503,26 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
    simply flow and the page scrolls — no inner scroll boxes, no height
    negotiation. The activity light moved to the Jobs nav item (.nav-badge). */
 #jobs .empty { padding: 40px 16px; }
-.job { border: 1px solid var(--border); border-left: 3px solid var(--faint); border-radius: var(--radius-sm); padding: 9px 10px; margin-bottom: 8px; font-size: 12px; background: var(--surface-2); }
+/* A job card is four aligned rows — identity, target, progress, meta — not a
+   paragraph of 12px text stacked with <br>. Hierarchy comes from weight and
+   colour; the timestamps live in their own right-aligned column. */
+.job {
+  border: 1px solid var(--border); border-left: 3px solid var(--faint);
+  border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 8px;
+  font-size: 13px; background: var(--surface-2);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
 .job:last-child { margin-bottom: 0; }
-.job .bar { height: 6px; background: var(--border); border-radius: 3px; margin: 7px 0; overflow: hidden; }
+.job-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.job-top .job-dot { margin-right: 0; }
+.job-top b { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+.job-stage { color: var(--muted); font-size: 12px; }
+.job-times { margin-left: auto; color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.job-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.job-mid small { color: var(--muted); overflow-wrap: anywhere; }
+.job-meta { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; min-width: 0; }
+.job-meta small { color: var(--muted); font-size: 12px; }
+.job .bar { height: 6px; background: var(--border); border-radius: 3px; margin: 2px 0; overflow: hidden; }
 .job .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
 .job.done { border-left-color: var(--ok); }
 .job.done .bar i { background: var(--ok); }
@@ -445,8 +538,8 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .job-dot.done { background: var(--ok); }
 .job-dot.error { background: var(--bad); }
 @keyframes job-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(91, 156, 245, .55); }
-  50% { box-shadow: 0 0 0 5px rgba(91, 156, 245, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, .55); }
+  50% { box-shadow: 0 0 0 5px rgba(99, 102, 241, 0); }
 }
 .warn { color: var(--warn); font-size: 12px; }
 .warn-box { color: var(--warn); font-size: 12.5px; margin-top: 12px; line-height: 1.5; }
@@ -507,7 +600,8 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 #audit {
   background: var(--bg); color: var(--muted); border: 1px solid var(--border);
   border-radius: var(--radius-sm); font: 12px/1.6 var(--mono); padding: 8px 6px;
-  height: 62vh; min-height: 320px; overflow: auto; margin: 0;
+  /* Bounded, not fixed: a fixed 62vh box leaves a void under a short tail. */
+  height: auto; min-height: 320px; max-height: 62vh; overflow: auto; margin: 0;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .audit-line { padding: 1px 8px; border-left: 2px solid transparent; }
@@ -590,7 +684,7 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 /* ---- doc reader highlight inside hit lines ---- */
 mark { background: rgba(229, 171, 61, .35); color: #ffe1a8; border-radius: 2px; }
 @media (prefers-color-scheme: light) {
-  .col-id { color: #157a4a; background: var(--ok-soft); border-color: rgba(21, 122, 74, .3); }
+  body { background-image: radial-gradient(900px 420px at 12% -120px, rgba(79, 70, 229, .06), transparent 65%); }
   mark, .doc-hit mark { background: rgba(229, 171, 61, .3); color: #6b4400; }
   #dm-body div.hit { color: #6b4400; }
   #toast div.err { background: #fdecec; }
@@ -608,7 +702,8 @@ html { scroll-behavior: smooth; }
 
 /* --- mobile ------------------------------------------------------------ */
 @media (max-width: 900px) {
-  #layout { flex-direction: column; }
+  #layout { flex-direction: column; padding: 0 16px; }
+  #main { padding: 16px 0 40px; }
   /* Pages stack full-width; the nav becomes an off-canvas drawer opened by
      the header button (no horizontal top strip to fight with). */
   #layout #nav {
@@ -629,7 +724,10 @@ html { scroll-behavior: smooth; }
   .nav-badge { margin-left: auto; }
 }
 @media (max-width: 640px) {
-  #layout { padding: 10px; gap: 12px; }
+  #layout { padding: 0 10px; gap: 12px; }
+  #main { padding: 12px 0 32px; }
+  .upload-box { width: 100%; }
+  .dropzone { flex: 1 1 100%; justify-content: center; }
   #health .hb { font-size: 11px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
   .panel { padding: 12px; }
   h1 { font-size: 18px; }

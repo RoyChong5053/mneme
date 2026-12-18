@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111">
+<meta name="theme-color" content="#0b0e13">
 <title>RAG Console</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -27,8 +27,12 @@
 <header class="console-head">
   <button id="nav-toggle" class="icon nav-toggle" onclick="toggleNav()" title="Hide sidebar" aria-label="Hide sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg></button>
   <div class="console-id">
-    <h1>RAG Console</h1>
-    <p class="console-desc">Control panel for this machine’s local RAG service: curate vector collections, turn documents into searchable chunks, archive web searches, and tune retrieval settings — no config files needed.</p>
+    <h1>
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
+      RAG Console
+      <button class="help" aria-label="What this console is for" title="Control panel for this machine’s local RAG service: curate vector collections, turn documents into searchable chunks, archive web searches, and tune retrieval settings — no config files needed.">?</button>
+    </h1>
+    <p class="console-desc">Collections, documents, indexing jobs and retrieval tuning for this machine’s local RAG service.</p>
   </div>
   <div class="console-meta">
     <span id="ver"></span>
@@ -237,8 +241,12 @@
     </div>
     <span class="spacer"></span>
     <span class="prov upload-box">
-      <input type="text" id="up-tags" placeholder="tags, comma separated" aria-label="Tags for this upload" size="18">
-      <input type="file" id="up-file" aria-label="Choose a file to upload">
+      <label class="dropzone" id="up-zone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span id="up-zone-label">Drop a file or click to choose</span>
+        <input type="file" id="up-file" aria-label="Choose a file to upload">
+      </label>
+      <input type="text" id="up-tags" placeholder="tags, comma separated" aria-label="Tags for this upload" size="14">
       <button onclick="withBusy(this, () => upload())">Upload file</button>
       <button class="help" aria-label="How files are named and filed" title="Files land in <date>/<channel>/<category>/ and are named after a hash of their content, so the same text filed twice is stored once. Tags ride along into the front-matter and the chunks on the next index.">?</button>
     </span>
