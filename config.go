@@ -22,7 +22,7 @@ type Config struct {
 	// AuditPath is the append-only log the dashboard tails (MCP method calls +
 	// tool invocations). Relative paths resolve against the config file's
 	// directory so it survives a working-directory change (systemd/setsid).
-	// Empty defaults to logs/rag-mcp.log.
+	// Empty defaults to logs/mneme.log.
 	AuditPath string `yaml:"audit_path"`
 	// AuditMaxMB caps one audit file before startup rotation; AuditKeep is how
 	// many rotated backups (.1, .2, ...) to retain. 0 = defaults (20MB, 3).
@@ -120,7 +120,7 @@ type OneAPIConfig struct {
 	VectorDistance string `yaml:"vector_distance"`
 	// EmbedTimeoutSeconds / RerankTimeoutSeconds bound one call to one-api's
 	// embed/rerank endpoint. They must stay comfortably above one-api's own
-	// channel-failover window (RELAY_TIMEOUT x retries): if rag-mcp cancels
+	// channel-failover window (RELAY_TIMEOUT x retries): if mneme cancels
 	// mid-flight, one-api treats it as a client abort, stops failing over and
 	// never penalizes the bad channel. 0 = default 180.
 	//
@@ -277,7 +277,7 @@ func DefaultConfig() *Config {
 		},
 		RegistryPath: "collections.json",
 		SettingsPath: "settings.json",
-		AuditPath:    "logs/rag-mcp.log",
+		AuditPath:    "logs/mneme.log",
 		AuditMaxMB:   20,
 		AuditKeep:    3,
 		DocsDir:      "docs",

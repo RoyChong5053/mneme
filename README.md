@@ -1,4 +1,6 @@
-# RAG MCP Server
+# mneme
+
+> Formerly `rag-mcp-server` — renamed 2026-12-18. Same service, new name.
 
 An independent Retrieval-Augmented Generation engine exposed via the Model Context Protocol (MCP). Any MCP-compatible frontend — SillyTavern, OpenClaw, Hermes, Pi Agent, Claude Code, etc. — can query a shared persistent memory layer through this service.
 
