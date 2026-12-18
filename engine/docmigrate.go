@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/registry"
+	"github.com/RoyChong5053/mneme/registry"
 )
 
 // The migration moves the raw files of the old layout into the documents

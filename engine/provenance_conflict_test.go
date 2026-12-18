@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/registry"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/registry"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // A collection whose recorded provenance (embed model/provider/vector space)

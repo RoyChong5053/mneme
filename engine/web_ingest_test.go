@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // toggleEmbeddingServer answers with a fixed vector until it is told to fail.

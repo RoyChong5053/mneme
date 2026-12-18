@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 // The documents vault is the raw-text half of the system. The vector side

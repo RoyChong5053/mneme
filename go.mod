@@ -1,4 +1,4 @@
-module github.com/RoyChong5053/rag-mcp-server
+module github.com/RoyChong5053/mneme
 
 go 1.27.1
 

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/registry"
+	"github.com/RoyChong5053/mneme/registry"
 )
 
 // VaultFile is the self-describing marker that makes a folder a portable
@@ -84,7 +84,7 @@ func (e *Engine) writeVaultManifest(collection string) {
 	for _, c := range cols {
 		names = append(names, c.Name)
 	}
-	vault := VaultFile{VaultVersion: 1, Tool: "rag-mcp-server", Collections: names, UpdatedAt: now}
+	vault := VaultFile{VaultVersion: 1, Tool: "mneme", Collections: names, UpdatedAt: now}
 	if err := os.MkdirAll(e.vaultDir(), 0o755); err == nil {
 		if data, err := json.MarshalIndent(vault, "", "  "); err == nil {
 			_ = os.WriteFile(filepath.Join(e.vaultDir(), "vault.json"), data, 0o644)

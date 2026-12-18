@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 // RegisterTools registers all RAG MCP tools with the server. Search and store

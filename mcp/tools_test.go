@@ -6,8 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // The MCP surface is the work surface: recall, store, delete, the document

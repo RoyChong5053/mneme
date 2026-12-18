@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/chunking"
+	"github.com/RoyChong5053/mneme/chunking"
 )
 
 // ChunkDetail is the full precise recall of one memory card.

@@ -29,7 +29,7 @@ type ResponseError struct {
 const (
 	JSONRPCVersion  = "2.0"
 	ProtocolVersion = "2025-06-18"
-	ServerName      = "rag-mcp-server"
+	ServerName      = "mneme"
 	ServerVersion   = "0.1.0"
 )
 

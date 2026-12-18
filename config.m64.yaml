@@ -16,7 +16,7 @@ settings_path: "settings.json"
 
 # Append-only audit log tailed by the dashboard (MCP calls + tool usage).
 # Relative to the config file's directory; survives reboot (unlike /tmp).
-audit_path: "logs/rag-mcp.log"
+audit_path: "logs/mneme.log"
 
 # Data-bank root browsed by the dashboard (server-local paths).
 # Prefer absolute on servers (ssh CWD is $HOME, not the app dir).
@@ -70,7 +70,7 @@ oneapi:
   vector_distance: "Cosine"
   # Total per-call budget for one-api embed/rerank. Must stay above one-api's
   # own channel-failover window (EMBEDDING_TIMEOUT/RELAY_TIMEOUT x retries) so
-  # one-api decides first; rag-mcp never cancels mid-failover. 0 = default 180.
+  # one-api decides first; mneme never cancels mid-failover. 0 = default 180.
   #
   # embed_timeout_seconds is the INTERACTIVE budget: a recall has a user
   # waiting, so it stays short and a slow channel costs a fast fail-open.

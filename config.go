@@ -6,7 +6,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 type Config struct {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/jobs"
-	"github.com/RoyChong5053/rag-mcp-server/search"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/jobs"
+	"github.com/RoyChong5053/mneme/search"
 )
 
 // WebOptions configures the web-search tool. Everything behavioural (count,

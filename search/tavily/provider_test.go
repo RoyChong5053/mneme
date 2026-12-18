@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/search"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/search"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // The provider reads its WebUI options on every call, and the request must

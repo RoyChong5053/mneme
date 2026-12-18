@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // newDocumentHandler builds a dashboard over an empty vault.

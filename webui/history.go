@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 // collectionHistory is the collection-scoped view of logs/index_history.jsonl.

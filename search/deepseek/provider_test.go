@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/search"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/search"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 func TestSearchCapsCountAndAppliesFreshness(t *testing.T) {

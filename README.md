@@ -24,7 +24,7 @@ RAG shouldn't be locked inside a single chat frontend. Your "memory" should be a
                    │ MCP (Streamable HTTP)
                    ▼
 ┌─────────────────────────────────────────────┐
-│  rag-mcp-server  (Go, :8199)               │
+│  mneme  (Go, :8199)               │
 │  16 tools: search_memory, store_memory,     │
 │  get/update/delete, documents, web_search…  │
 └──────┬──────────────────────┬───────────────┘
@@ -47,14 +47,14 @@ RAG shouldn't be locked inside a single chat frontend. Your "memory" should be a
 
 ```bash
 # Clone
-git clone https://github.com/RoyChong5053/rag-mcp-server.git
-cd rag-mcp-server
+git clone https://github.com/RoyChong5053/mneme.git
+cd mneme
 
 # Build
-go build -o rag-mcp-server .
+go build -o mneme .
 
 # Run
-./rag-mcp-server -config config.yaml
+./mneme -config config.yaml
 ```
 
 ## Configuration
@@ -468,15 +468,15 @@ agent will call — and "check whether the vector index is still consistent" is
 not something an agent needs at 3am.
 
 ```bash
-rag-mcp-server index-verify [collection]      # catalog<->index consistency
-rag-mcp-server index-prune <collection>        # drop empty sources
-rag-mcp-server index-import <path>             # make a copied store live again
-rag-mcp-server verify-deep <collection>        # structure + text coverage + vector drift
-rag-mcp-server docs-verify                     # vault against its ledger
-rag-mcp-server docs-prune [-apply]             # drop ledger rows whose file is gone
-rag-mcp-server docs-repair                     # re-point collections at moved documents
-rag-mcp-server docs-migrate [-apply]           # move legacy raw files into the vault
-rag-mcp-server docs-search -query <text>       # the same search the dashboard uses
+mneme index-verify [collection]      # catalog<->index consistency
+mneme index-prune <collection>        # drop empty sources
+mneme index-import <path>             # make a copied store live again
+mneme verify-deep <collection>        # structure + text coverage + vector drift
+mneme docs-verify                     # vault against its ledger
+mneme docs-prune [-apply]             # drop ledger rows whose file is gone
+mneme docs-repair                     # re-point collections at moved documents
+mneme docs-migrate [-apply]           # move legacy raw files into the vault
+mneme docs-search -query <text>       # the same search the dashboard uses
 ```
 
 `docs-migrate` is a dry run unless `-apply` is given. It moves the legacy
@@ -535,15 +535,15 @@ re-index) rather than append when you change them.
 # Build for target (GOAMD64=v1 keeps the binary runnable on older CPUs;
 # some distro Go toolchains default to a higher microarchitecture level
 # and refuse to run on older hosts — check with `go version -m`).
-CGO_ENABLED=0 GOAMD64=v1 go build -trimpath -ldflags "-s -w" -o rag-mcp-server .
+CGO_ENABLED=0 GOAMD64=v1 go build -trimpath -ldflags "-s -w" -o mneme .
 
 # Deploy to m64
-scp rag-mcp-server m64:~/app/rag-mcp-server/
-ssh m64 "sudo systemctl restart rag-mcp-server"
+scp mneme m64:~/app/mneme/
+ssh m64 "sudo systemctl restart mneme"
 ```
 
-The deployment runs under a systemd unit (`/etc/systemd/system/rag-mcp-server.service`)
-with `Restart=always`, secrets in `/etc/rag-mcp-server.env` (`EnvironmentFile`),
+The deployment runs under a systemd unit (`/etc/systemd/system/mneme.service`)
+with `Restart=always`, secrets in `/etc/mneme.env` (`EnvironmentFile`),
 and the working directory at the app dir. `config.yaml` in the repo is a
 template — the deployed `config.yaml` / `settings.json` on the host are
 authoritative for that machine.

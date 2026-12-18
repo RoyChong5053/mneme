@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/search"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/search"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // A live SearXNG answer carries two shapes that are not plain strings:

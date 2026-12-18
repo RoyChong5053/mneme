@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // The dashboard's CSS and JS live in static/ and are served from the binary.

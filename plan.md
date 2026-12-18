@@ -1,4 +1,4 @@
-# rag-mcp-server · Plan
+# mneme · Plan（旧名 rag-mcp-server，2026-12-18 改名）
 
 > 最后更新：2026-12-10
 > 状态：**设计定案，待实施**（工具面收敛 P0 与 record 层均未动工；本轮增补 §9 为对齐审计与优化 backlog，见文末）

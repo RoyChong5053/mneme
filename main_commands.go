@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 // The maintenance commands are operational work, not agent work.
@@ -20,36 +20,36 @@ import (
 
 // usage prints the command list.
 func usage() {
-	fmt.Fprintf(os.Stderr, `rag-mcp-server - MCP server over a local vector store
+	fmt.Fprintf(os.Stderr, `mneme - MCP server over a local vector store
 
-  rag-mcp-server [serve] [-config config.yaml]
+  mneme [serve] [-config config.yaml]
       Run the server (the default).
 
-  rag-mcp-server index-verify [-config f] [collection]
+  mneme index-verify [-config f] [collection]
       Check the vector index for one collection (or all).
 
-  rag-mcp-server index-prune [-config f] <collection>
+  mneme index-prune [-config f] <collection>
       Drop the empty sources of a collection.
 
-  rag-mcp-server index-import [-config f] <path>
+  mneme index-import [-config f] <path>
       Make a copied vector store live again (after an rclone copy).
 
-  rag-mcp-server verify-deep [-config f] <collection> [-source path] [-samples n]
+  mneme verify-deep [-config f] <collection> [-source path] [-samples n]
       Three-layer health check: structure, text coverage, vector drift.
 
-  rag-mcp-server docs-migrate [-config f] [-apply]
+  mneme docs-migrate [-config f] [-apply]
       Move the legacy raw files into the documents vault.
 
-  rag-mcp-server docs-verify [-config f]
+  mneme docs-verify [-config f]
       Check the documents vault against its ledger.
 
-  rag-mcp-server docs-prune [-config f] [-apply]
+  mneme docs-prune [-config f] [-apply]
       Drop the ledger rows whose document file is gone.
 
-  rag-mcp-server docs-repair [-config f]
+  mneme docs-repair [-config f]
       Re-point the collections at the documents that now hold their text.
 
-  rag-mcp-server docs-search [-config f] -query <text> [-mode literal|regex] [-channel c]
+  mneme docs-search [-config f] -query <text> [-mode literal|regex] [-channel c]
       Search the raw documents (the same search the dashboard uses).
 `)
 }

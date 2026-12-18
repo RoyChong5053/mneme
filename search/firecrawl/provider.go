@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/search"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/search"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // Config is the connection information that comes from config.yaml/env.

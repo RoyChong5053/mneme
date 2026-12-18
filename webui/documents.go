@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/jobs"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/jobs"
 )
 
 // The documents panel is the other half of the console. The vector side is

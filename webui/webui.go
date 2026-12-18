@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/jobs"
-	"github.com/RoyChong5053/rag-mcp-server/registry"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/jobs"
+	"github.com/RoyChong5053/mneme/registry"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 //go:embed index.html

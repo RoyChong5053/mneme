@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/jobs"
-	"github.com/RoyChong5053/rag-mcp-server/mcp"
-	"github.com/RoyChong5053/rag-mcp-server/search"
-	"github.com/RoyChong5053/rag-mcp-server/search/deepseek"
-	"github.com/RoyChong5053/rag-mcp-server/search/firecrawl"
-	"github.com/RoyChong5053/rag-mcp-server/search/searxng"
-	"github.com/RoyChong5053/rag-mcp-server/search/tavily"
-	"github.com/RoyChong5053/rag-mcp-server/webui"
+	"github.com/RoyChong5053/mneme/jobs"
+	"github.com/RoyChong5053/mneme/mcp"
+	"github.com/RoyChong5053/mneme/search"
+	"github.com/RoyChong5053/mneme/search/deepseek"
+	"github.com/RoyChong5053/mneme/search/firecrawl"
+	"github.com/RoyChong5053/mneme/search/searxng"
+	"github.com/RoyChong5053/mneme/search/tavily"
+	"github.com/RoyChong5053/mneme/webui"
 )
 
 // version is stamped at build time with -ldflags "-X main.version=...";

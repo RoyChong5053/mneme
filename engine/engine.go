@@ -16,9 +16,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/RoyChong5053/rag-mcp-server/chunking"
-	"github.com/RoyChong5053/rag-mcp-server/registry"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/chunking"
+	"github.com/RoyChong5053/mneme/registry"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // Engine is the core RAG engine

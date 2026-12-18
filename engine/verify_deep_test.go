@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/chunking"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/chunking"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 func TestStripFrontMatter(t *testing.T) {

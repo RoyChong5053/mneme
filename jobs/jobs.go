@@ -2,7 +2,7 @@
 // management dashboard and the MCP tools submit here, so a long operation has
 // one identity regardless of which surface started it.
 //
-// The design mirrors what makes rag-mcp-server a "real" server rather than a
+// The design mirrors what makes mneme a "real" server rather than a
 // synchronous MCP shim: a tool call waits a bounded time for a result and, if
 // the work is not done, returns a job handle the caller can poll.
 package jobs
@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
+	"github.com/RoyChong5053/mneme/engine"
 )
 
 // Job states: queued (waiting for a worker slot) → running → done/error.

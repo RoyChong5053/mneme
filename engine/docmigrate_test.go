@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/registry"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/registry"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // registryNew opens a registry for the test.

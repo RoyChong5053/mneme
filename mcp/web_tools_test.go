@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/search"
+	"github.com/RoyChong5053/mneme/search"
 )
 
 func TestRejectUnknownArgs(t *testing.T) {

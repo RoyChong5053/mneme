@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 // Compute mode: vectra-only servers always use the CPU batch cap.

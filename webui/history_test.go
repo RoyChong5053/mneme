@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 func newHistoryHandler(t *testing.T) (*Handler, *engine.Engine) {

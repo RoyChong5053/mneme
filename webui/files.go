@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/RoyChong5053/rag-mcp-server/chunking"
-	"github.com/RoyChong5053/rag-mcp-server/engine"
-	"github.com/RoyChong5053/rag-mcp-server/jobs"
+	"github.com/RoyChong5053/mneme/chunking"
+	"github.com/RoyChong5053/mneme/engine"
+	"github.com/RoyChong5053/mneme/jobs"
 )
 
 // Files larger than this skip hashing in listings (shown as status unknown-hash).

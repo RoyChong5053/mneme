@@ -22,7 +22,7 @@ registry_path: "collections.json"
 settings_path: "settings.json"
 
 # Append-only audit log tailed by the dashboard (MCP calls + tool usage).
-audit_path: "logs/rag-mcp.log"
+audit_path: "logs/mneme.log"
 # Startup rotation: when the log exceeds this size it is shifted to .1/.2/...
 # audit_max_mb: 20
 # audit_keep: 3

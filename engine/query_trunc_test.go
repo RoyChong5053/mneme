@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/RoyChong5053/rag-mcp-server/settings"
+	"github.com/RoyChong5053/mneme/settings"
 )
 
 func TestBoundQueryKeepsHeadWithinLimit(t *testing.T) {

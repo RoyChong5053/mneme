@@ -526,7 +526,7 @@ func (f *FileStore) Search(collection string, vector []float32, limit int, thres
 	// an empty result. Returning "no results" here is how a collection can
 	// be dead for days without anyone noticing.
 	if loaded == 0 && claimed > 0 {
-		return nil, fmt.Errorf("collection '%s': catalog lists %d chunks but no index could be loaded (%s): the catalog points at folders that are not there; run 'rag-mcp-server verify-deep %s'", collection, claimed, summarizeKeys(broken), collection)
+		return nil, fmt.Errorf("collection '%s': catalog lists %d chunks but no index could be loaded (%s): the catalog points at folders that are not there; run 'mneme verify-deep %s'", collection, claimed, summarizeKeys(broken), collection)
 	}
 	if len(broken) > 0 {
 		log.Printf("WARN search '%s': %d catalogued source(s) could not be loaded, results may be incomplete: %s", collection, len(broken), summarizeKeys(broken))

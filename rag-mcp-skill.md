@@ -1,6 +1,6 @@
 # rag-mcp-skill
 
-给 agent 的使用指南：怎么用 rag-mcp-server 的这 17 个 MCP 工具，以及每个坑在哪。
+给 agent 的使用指南：怎么用 mneme（旧名 rag-mcp-server）的这 17 个 MCP 工具，以及每个坑在哪。
 本文是**实测出来的**，不是从代码推的。凡是标了「实测」的数字，都是跑出来的。
 
 ---
@@ -195,7 +195,7 @@ failover，没配好或没选就报错，不会偷偷换一家。抓单页的 `f
 
 这份文档在两处：
 
-- **仓库**：`~/app/rag-mcp-server/rag-mcp-skill.md`（也存进了 `global_memory` 集合）
+- **仓库**：`~/app/mneme/rag-mcp-skill.md`（也存进了 `global_memory` 集合）
 - **vault**：`store_memory` 之后，会有一篇 `<date>/agent/_/<hash>-rag-mcp-skill.md`
 
 召回它：
