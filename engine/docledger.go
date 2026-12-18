@@ -175,15 +175,33 @@ func (l *docLedger) LookupID(id string) (DocEntry, bool) {
 	return e, ok
 }
 
-// Entries returns the known documents, newest first.
+// Entries returns the known documents, newest first, one row per file.
+// The ledger is append-only and every update (a retag, a vectorize) appends
+// a fresh row for the same path, so one document can carry several rows;
+// only the newest row of each path is its current state.
 func (l *docLedger) Entries() []DocEntry {
 	if l == nil {
 		return nil
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	out := make([]DocEntry, len(l.ordered))
-	copy(out, l.ordered)
+	// Keep the newest row of each path. The append order is chronological,
+	// so the last occurrence of a path wins; sorting by timestamp alone
+	// would tie two rows written in the same second (a retag right after
+	// filing) and the older one would survive.
+	latest := make(map[string]int, len(l.ordered))
+	for i, en := range l.ordered {
+		if en.Path != "" {
+			latest[en.Path] = i
+		}
+	}
+	out := make([]DocEntry, 0, len(l.ordered))
+	for i, en := range l.ordered {
+		if en.Path != "" && latest[en.Path] != i {
+			continue // superseded by a newer row for the same path
+		}
+		out = append(out, en)
+	}
 	// Newest first. The append order is already chronological, so this is
 	// just a reversal; sorting by timestamp keeps it right when entries are
 	// loaded from disk.

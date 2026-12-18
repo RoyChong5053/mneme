@@ -6,6 +6,35 @@ import (
 	"testing"
 )
 
+// The ledger is append-only and every update appends a fresh row for the
+// same path, so Entries must collapse the rows to one per document — the
+// newest — or a retagged document shows up twice in the browse view and the
+// facet counts double.
+func TestEntriesKeepOneRowPerDocument(t *testing.T) {
+	e := newVaultEngine(t)
+	f, err := e.fileDocument(Document{Channel: "upload", Title: "untagged book", Text: "the book body"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.UpdateDocumentMeta(f.Rel, func(m *DocMeta) { m.Tags = []string{"book/哲学"} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.UpdateDocumentMeta(f.Rel, func(m *DocMeta) { m.Tags = []string{"book/宗教"} }); err != nil {
+		t.Fatal(err)
+	}
+	entries := e.ledger.Entries()
+	if len(entries) != 1 {
+		t.Fatalf("ledger shows %d rows for one document, want 1", len(entries))
+	}
+	if len(entries[0].Tags) != 1 || entries[0].Tags[0] != "book/宗教" {
+		t.Fatalf("the surviving row carries %v, want the newest tags", entries[0].Tags)
+	}
+	_, total := e.ListDocumentsFiltered(DocListFilter{}, 0, 0)
+	if total != 1 {
+		t.Fatalf("browse total = %d, want 1", total)
+	}
+}
+
 // PruneLedger is the only way to drop a ledger row, and it is the way to
 // close the gap left by a document that was removed from the vault by hand:
 // the row stays, and every later verification reports the vault as broken.
