@@ -311,9 +311,10 @@ func TestImportDocumentsRefusesNonUTF8WithAReason(t *testing.T) {
 	}
 }
 
-// The browse filter's tag matching is prefix-aware in both directions: a
-// parent filter catches subtree documents, and a subtree filter catches the
-// parent document. Empty filters match everything.
+// The browse filter's tag matching is prefix-aware downward: a parent
+// filter catches subtree documents, but a subtree filter does not catch a
+// document tagged only with the parent — the facet chip counts must equal
+// the list they open. Empty filters match everything.
 func TestDocListFilterTagMatching(t *testing.T) {
 	meta := func(tags ...string) DocMeta { return DocMeta{Tags: tags} }
 	cases := []struct {
@@ -326,7 +327,7 @@ func TestDocListFilterTagMatching(t *testing.T) {
 		{"exact match", DocListFilter{Tags: []string{"技術"}}, []string{"技術"}, true},
 		{"parent filter catches subtree", DocListFilter{Tags: []string{"宗教"}}, []string{"宗教/聖經"}, true},
 		{"grandparent filter catches deep tag", DocListFilter{Tags: []string{"生活"}}, []string{"生活/健康/作息"}, true},
-		{"subtree filter catches parent", DocListFilter{Tags: []string{"宗教/聖經"}}, []string{"宗教"}, true},
+		{"subtree filter does not catch the parent document", DocListFilter{Tags: []string{"宗教/聖經"}}, []string{"宗教"}, false},
 		{"unrelated tag does not match", DocListFilter{Tags: []string{"技術"}}, []string{"宗教"}, false},
 		{"sibling prefix does not match", DocListFilter{Tags: []string{"宗教"}}, []string{"宗教教育"}, false},
 		{"any-of across tags", DocListFilter{Tags: []string{"技術", "宗教"}}, []string{"宗教/哲學"}, true},

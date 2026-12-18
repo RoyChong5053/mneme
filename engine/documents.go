@@ -713,14 +713,18 @@ type DocListFilter struct {
 	Channel string
 	Exclude []string
 	// Tags keeps a document when it carries ANY of them. Matching is
-	// prefix-aware in both directions: filter "宗教" matches stored
-	// "宗教/圣经", and filter "宗教/圣经" matches a document stored
-	// under the parent "宗教".
+	// prefix-aware downward only: filter "宗教" matches stored
+	// "宗教/圣经" (a parent filter catches subtree documents), but a
+	// subtree filter does NOT catch a document tagged only with the
+	// parent — the facet chip counts must equal the list they open.
 	Tags []string
 }
 
 // matches reports whether the document carries at least one of the filter
-// tags, prefix-aware in both directions. An empty filter matches everything.
+// tags, prefix-aware downward: a parent filter catches subtree documents, but
+// a subtree filter does not catch a document tagged only with the parent —
+// the facet chip counts must equal the list they open. An empty filter
+// matches everything.
 func (f DocListFilter) matches(meta DocMeta) bool {
 	if len(f.Tags) == 0 {
 		return true
@@ -735,7 +739,7 @@ func (f DocListFilter) matches(meta DocMeta) bool {
 			if have == "" {
 				continue
 			}
-			if have == want || strings.HasPrefix(have, want+"/") || strings.HasPrefix(want, have+"/") {
+			if have == want || strings.HasPrefix(have, want+"/") {
 				return true
 			}
 		}

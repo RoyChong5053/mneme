@@ -374,8 +374,9 @@ func TestDocumentDownloadStreamsOriginalFile(t *testing.T) {
 }
 
 // The browse view filters the ledger differently from search: the agent
-// channel stays out unless asked for, and tag facets match hierarchically in
-// both directions (a parent filter catches subtree documents).
+// channel stays out unless asked for, and tag facets match hierarchically
+// downward (a parent filter catches subtree documents; a subtree filter does
+// not catch the parent, so a chip's count is the list it opens).
 func TestDocumentBrowseFilters(t *testing.T) {
 	h, eng := newDocumentHandler(t)
 	file := func(channel, title string, tags []string) {
