@@ -413,3 +413,40 @@ func TestRenameSourcesKeepsCatalogKeyWhenFolderIsGone(t *testing.T) {
 		t.Fatalf("catalog key %q points at a folder that does not exist; want the old key", meta.Key)
 	}
 }
+
+// The chunk metadata has two on-the-wire shapes: while it sits in the write
+// cache it is map[string]string, after a JSON round-trip through index.json
+// it is map[string]any. Tag readers must see the tags in BOTH states — the
+// old single-shape type assertions silently dropped tags in one of them.
+func TestTagReadersSeeBothMetadataShapes(t *testing.T) {
+	fs, docs, _ := newTestStore(t)
+	src := filepath.Join(docs, "tagged.md")
+	p := pt(1, src, []float32{0.1, 0.2}, "the book body")
+	p.Payload["metadata"] = map[string]string{
+		"source":        src,
+		"tags":          "宗教/聖經",
+		"tags_expanded": "宗教,宗教/聖經",
+	}
+	if err := fs.UpsertPoints("shape_cache", []Point{p}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(state string) {
+		t.Helper()
+		if got := fs.ListTags("shape_cache"); got["宗教"] == 0 || got["宗教/聖經"] == 0 {
+			t.Errorf("%s: ListTags lost the tag: %v", state, got)
+		}
+		hits, err := fs.KeywordSearch("shape_cache", "聖經", 5, nil)
+		if err != nil {
+			t.Fatalf("%s: KeywordSearch: %v", state, err)
+		}
+		if len(hits) == 0 {
+			t.Errorf("%s: BM25 did not find the tag token", state)
+		}
+	}
+	// Fresh state: the item sits in the write cache as map[string]string.
+	check("fresh")
+	// On-disk state: the cache is dropped and the item reloads from
+	// index.json, where the nested map comes back as map[string]any.
+	fs.dropCachedCollection("shape_cache")
+	check("on-disk")
+}

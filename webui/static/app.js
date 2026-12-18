@@ -280,7 +280,7 @@ async function loadPage(p) {
   let ok = true;
   // Collections load at boot (the landing page, and the settings forms and
   // the vectorize datalist read the same cache), so they need no fetch here.
-  if (p === 'documents') await loadDocs();
+  if (p === 'documents') { loadFacets(); await loadDocs(); }
   else if (p === 'settings') ok = await loadSettings();
   else if (p === 'logs') await loadLogsPage();
   else if (p === 'jobs') loadJobs();
@@ -1070,21 +1070,7 @@ function toggleReaderFull() {
   setTimeout(readerSpy, 60);
 }
 function downloadCurrentDoc() {
-  if (!readerPath) return;
-  const t = tokGet();
-  fetch('/api/documents/download?path=' + encodeURIComponent(readerPath), { headers: t ? { 'Authorization': 'Bearer ' + t } : {} })
-    .then(async r => {
-      if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
-      if (!r.ok) throw new Error(r.status);
-      const blob = await r.blob();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = readerPath.split('/').pop() || 'document';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast('download started');
-    })
-    .catch(e => toast('download failed: ' + e.message, 'err'));
+  downloadDoc(readerPath);
 }
 async function openDoc(path, q) {
   let d;
@@ -1158,13 +1144,24 @@ function closeDoc() {
   }
   document.getElementById('doc-modal').classList.add('hidden');
 }
+let libFacetTag = '';
 async function loadDocs(page) {
   if (typeof page === 'number') docPage = page;
   const sizeSel = document.getElementById('doc-size');
   const size = sizeSel ? (+sizeSel.value || docPageSize) : docPageSize;
   docPageSize = size;
+  // Browse filters: an explicit channel pick wins; otherwise the agent
+  // channel stays hidden unless the toggle says otherwise.
+  const qs = 'limit=' + size + '&offset=' + (docPage * size);
+  const chSel = document.getElementById('lib-channel');
+  const ch = chSel ? chSel.value : '';
+  const params = [];
+  if (ch) params.push('channel=' + encodeURIComponent(ch));
+  else if (!(document.getElementById('lib-agent') || {}).checked) params.push('exclude=agent');
+  if (libFacetTag) params.push('tags=' + encodeURIComponent(libFacetTag));
+  const url = '/api/documents?' + qs + (params.length ? '&' + params.join('&') : '');
   let j;
-  try { j = await api('GET', '/api/documents?limit=' + size + '&offset=' + (docPage * size)); }
+  try { j = await api('GET', url); }
   catch (e) { toast('documents failed: ' + e.message, 'err'); return; }
   docState.channels = j.channels || {};
   docState.dir = j.dir || '';
@@ -1179,6 +1176,9 @@ async function loadDocs(page) {
   for (const d of j.documents) {
     const tr = document.createElement('tr');
     tr.innerHTML = '<td data-label="Document">' + esc(d.title || d.path) + '<br><small class="dim">' + esc(d.path) + '</small></td>' +
+      '<td data-label="Tags">' + ((d.tags || []).length
+        ? (d.tags || []).map(t => '<span class="badge">' + esc(t) + '</span>').join(' ')
+        : '<span class="dim">—</span>') + '</td>' +
       '<td data-label="Filed">' + esc((d.fetched_at || '').slice(0, 19).replace('T', ' ')) + '</td>' +
       '<td data-label="Channel">' + esc(d.channel + '/' + d.category) +
       (d.collection ? '<br><small class="dim">→ ' + esc(d.collection) + '</small>' : '') + '</td>';
@@ -1186,15 +1186,65 @@ async function loadDocs(page) {
     td.setAttribute('data-label', '');
     const bo = document.createElement('button'); bo.textContent = 'open';
     bo.onclick = () => withBusy(bo, () => openDoc(d.path));
+    const bd = document.createElement('button'); bd.textContent = 'download';
+    bd.onclick = () => downloadDoc(d.path);
     const bi = document.createElement('button'); bi.textContent = 'Vectorize…';
     bi.onclick = () => withBusy(bi, () => openIndex(d.docs_path || d.path, false));
     const bl = document.createElement('button'); bl.textContent = 'logs';
     bl.onclick = () => withBusy(bl, () => toggleHistory(d.docs_path || d.path, tr));
-    td.appendChild(bo); td.appendChild(bi); td.appendChild(bl);
+    td.appendChild(bo); td.appendChild(bd); td.appendChild(bi); td.appendChild(bl);
     tr.appendChild(td);
     tb.appendChild(tr);
   }
   renderDocPager(j);
+}
+
+// loadFacets renders the Library browse chips: tag counts (prefix-closure, so
+// a parent tag shows the subtree total) and the channel pick list.
+async function loadFacets() {
+  const box = document.getElementById('lib-tags');
+  if (!box) return;
+  let j;
+  try { j = await api('GET', '/api/documents/facets'); }
+  catch (e) { box.textContent = 'facets failed: ' + e.message; return; }
+  const tags = (j.tags || []).slice(0, 40);
+  box.innerHTML = tags.length ? '' : '<span class="dim small">no tags yet — add them at upload time</span>';
+  for (const t of tags) {
+    const b = document.createElement('button');
+    b.className = 'badge' + (libFacetTag === t.name ? ' badge-on' : '');
+    b.textContent = t.name + ' ×' + t.count;
+    b.title = 'Filter the library by this tag';
+    b.onclick = () => { libFacetTag = (libFacetTag === t.name ? '' : t.name); loadFacets(); loadDocs(0); };
+    box.appendChild(b);
+  }
+  const sel = document.getElementById('lib-channel');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">all (no agent)</option>' +
+      (j.channels || []).map(c => '<option value="' + esc(c.name) + '">' + esc(c.name) + ' (' + c.count + ')</option>').join('');
+    sel.value = cur;
+  }
+}
+function libReload() { loadDocs(0); }
+
+// downloadDoc streams one vaulted document to the browser. The reader's
+// download button and the library rows share this.
+function downloadDoc(path) {
+  if (!path) return;
+  const t = tokGet();
+  fetch('/api/documents/download?path=' + encodeURIComponent(path), { headers: t ? { 'Authorization': 'Bearer ' + t } : {} })
+    .then(async r => {
+      if (r.status === 401) { tokClear(); showLogin('session expired, please log in again'); return; }
+      if (!r.ok) throw new Error(r.status);
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = path.split('/').pop() || 'document';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('download started');
+    })
+    .catch(e => toast('download failed: ' + e.message, 'err'));
 }
 
 // The pager lives under the table: where you are, how many there are, and the
@@ -1239,11 +1289,15 @@ async function upload() {
   if (!inp.files.length) { toast('pick a file first', 'err'); return; }
   const fd = new FormData();
   fd.append('file', inp.files[0]);
+  const tagsInp = document.getElementById('up-tags');
+  if (tagsInp && tagsInp.value.trim()) fd.append('tags', tagsInp.value.trim());
   try {
     const r = await api('POST', '/api/documents/upload', fd, true, 120000);
     toast(r.deduped ? 'already in the vault: ' + r.path : 'filed: ' + r.path);
     inp.value = '';
+    if (tagsInp) tagsInp.value = '';
     loadDocs(0); // newest first: jump back to page 1 so the filing is visible
+    loadFacets(); // a new document may have brought a new tag
   } catch (e) { toast('upload failed: ' + e.message, 'err'); }
 }
 
@@ -1441,7 +1495,7 @@ async function loadJobs() {
 function refreshCurrentPage() {
   const p = (location.hash.match(/^#\/([a-z-]+)/) || [])[1] || 'collections';
   if (p === 'collections') refreshCollections();
-  else if (p === 'documents') loadDocs();
+  else if (p === 'documents') { loadFacets(); loadDocs(); }
   else if (p === 'logs') refreshLogsPage();
 }
 

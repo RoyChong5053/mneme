@@ -53,7 +53,7 @@ var importSkipDirs = map[string]bool{
 // vault (same body hash) are skipped instead of copied twice.
 //
 // maxFiles bounds the work of one call; 0 means no bound.
-func (e *Engine) ImportDocuments(root string, channel string, collection string, reindex bool, maxFiles int, prog ImportProgress) (*ImportResult, error) {
+func (e *Engine) ImportDocuments(root string, channel string, collection string, reindex bool, maxFiles int, tags []string, prog ImportProgress) (*ImportResult, error) {
 	root = strings.TrimSpace(root)
 	if root == "" {
 		return nil, fmt.Errorf("path is required")
@@ -72,6 +72,17 @@ func (e *Engine) ImportDocuments(root string, channel string, collection string,
 	if channel == "" {
 		channel = DocChannelImport
 	}
+	// Normalize the shared tags once: trim, strip '#', de-duplicate.
+	seenTag := map[string]bool{}
+	clean := make([]string, 0, len(tags))
+	for _, t := range tags {
+		if t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#")); t == "" || seenTag[t] {
+			continue
+		}
+		seenTag[t] = true
+		clean = append(clean, t)
+	}
+	tags = clean
 	res := &ImportResult{Root: abs, Collection: collection}
 
 	// Collect the files first so the total is known for the progress report.
@@ -106,7 +117,7 @@ func (e *Engine) ImportDocuments(root string, channel string, collection string,
 		if prog != nil {
 			prog(i, total, filepath.Base(path))
 		}
-		name, err := e.importOneFile(path, channel, collection, reindex, res)
+		name, err := e.importOneFile(path, channel, collection, reindex, tags, res)
 		if err != nil {
 			res.Failed++
 			if len(res.Errors) < 10 {
@@ -128,7 +139,7 @@ func (e *Engine) ImportDocuments(root string, channel string, collection string,
 
 // importOneFile files one file into the vault. It returns the vault-relative
 // path, or "" when the file was already there.
-func (e *Engine) importOneFile(path string, channel string, collection string, reindex bool, res *ImportResult) (string, error) {
+func (e *Engine) importOneFile(path string, channel string, collection string, reindex bool, tags []string, res *ImportResult) (string, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return "", err
@@ -163,6 +174,7 @@ func (e *Engine) importOneFile(path string, channel string, collection string, r
 		Text:       text,
 		Collection: collection,
 		Ext:        ext,
+		Tags:       tags,
 		RawSHA256:  hex.EncodeToString(fileSum[:]),
 	})
 	if err != nil {

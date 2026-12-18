@@ -492,6 +492,12 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .drawer-body .warn-box { margin-top: 14px; }
 .preview-out { margin-top: 8px; }
 .tag-cloud { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* Library browse chips: clickable tag facets in the toolbar */
+.tag-cloud.inline { margin-top: 0; gap: 4px; align-items: center; }
+#lib-tags .badge { cursor: pointer; }
+#lib-tags .badge:hover { border-color: var(--faint); }
+.badge-on { color: var(--ok); border-color: rgba(76, 195, 138, .45); background: var(--ok-soft); }
+.badge-on::before { background: var(--ok); }
 .card-out { margin-top: 12px; }
 
 /* ---- audit (logs page) ---- */

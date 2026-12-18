@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -651,6 +653,39 @@ func (e *Engine) UpdateDocumentMeta(rel string, fn func(*DocMeta)) error {
 	return nil
 }
 
+// RetagDocument re-tags one vaulted document everywhere at once: the
+// front-matter, a fresh ledger row (append-only, newest wins), and — without
+// re-embedding — the chunk metadata of every collection that indexed the
+// file, so tag_tree and BM25 see the new tags right away.
+func (e *Engine) RetagDocument(rel string, tags []string) error {
+	abs, err := e.docAbsolutePath(rel)
+	if err != nil {
+		return err
+	}
+	if err := e.UpdateDocumentMeta(rel, func(m *DocMeta) {
+		m.Tags = tags
+	}); err != nil {
+		return err
+	}
+	// Sweep every collection on disk (not just the registry: a collection can
+	// exist without a registry entry). The document is indexed in some and
+	// absent from most; PatchTagsIfIndexed skips the absent ones silently.
+	fs := e.FileStore()
+	if fs == nil {
+		return nil
+	}
+	cols, err := fs.ListCollections()
+	if err != nil {
+		return err
+	}
+	for _, c := range cols {
+		if perr := fs.PatchTagsIfIndexed(c.Name, abs, tags); perr != nil {
+			log.Printf("retag: patch %s in %s: %v", rel, c.Name, perr)
+		}
+	}
+	return nil
+}
+
 // ListDocuments returns the documents the ledger knows about, newest first.
 // It never walks the disk, which is what keeps the dashboard usable when the
 // corpus has millions of files.
@@ -670,6 +705,126 @@ func (e *Engine) ListDocuments(channel string, limit int) []DocEntry {
 		}
 	}
 	return out
+}
+
+// DocListFilter narrows a ledger page for the browse view: an exact channel,
+// channels to leave out (the agent-noise isolation), and tags to keep.
+type DocListFilter struct {
+	Channel string
+	Exclude []string
+	// Tags keeps a document when it carries ANY of them. Matching is
+	// prefix-aware in both directions: filter "宗教" matches stored
+	// "宗教/圣经", and filter "宗教/圣经" matches a document stored
+	// under the parent "宗教".
+	Tags []string
+}
+
+// matches reports whether the document carries at least one of the filter
+// tags, prefix-aware in both directions. An empty filter matches everything.
+func (f DocListFilter) matches(meta DocMeta) bool {
+	if len(f.Tags) == 0 {
+		return true
+	}
+	for _, want := range f.Tags {
+		want = strings.TrimSpace(want)
+		if want == "" {
+			continue
+		}
+		for _, have := range meta.Tags {
+			have = strings.TrimSpace(have)
+			if have == "" {
+				continue
+			}
+			if have == want || strings.HasPrefix(have, want+"/") || strings.HasPrefix(want, have+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ListDocumentsFiltered returns one page of the ledger under a browse filter,
+// newest first, together with the total after filtering.
+func (e *Engine) ListDocumentsFiltered(f DocListFilter, offset, limit int) ([]DocEntry, int) {
+	if e.ledger == nil {
+		return []DocEntry{}, 0
+	}
+	entries := e.ledger.Entries()
+	excluded := make(map[string]bool, len(f.Exclude))
+	for _, c := range f.Exclude {
+		if c = strings.TrimSpace(c); c != "" {
+			excluded[c] = true
+		}
+	}
+	filtered := make([]DocEntry, 0, len(entries))
+	for _, e := range entries {
+		if f.Channel != "" && e.Channel != f.Channel {
+			continue
+		}
+		// An explicit channel pick is deliberate; exclusion only applies to
+		// the "all channels" view (the agent-noise default).
+		if f.Channel == "" && excluded[e.Channel] {
+			continue
+		}
+		if !f.matches(e.DocMeta) {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	total := len(filtered)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	return filtered[offset:end], total
+}
+
+// DocFacet is one node of the browse facet: a tag or channel with the number
+// of documents carrying it.
+type DocFacet struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// DocFacets aggregates the vault's tags and channels for the browse view.
+// Tags count toward every prefix they carry ("宗教/圣经" also counts toward
+// "宗教"), so a facet tree shows usable totals at every level.
+func (e *Engine) DocFacets() (tags []DocFacet, channels []DocFacet, total int) {
+	if e.ledger == nil {
+		return nil, nil, 0
+	}
+	entries := e.ledger.Entries()
+	tagCounts := map[string]int{}
+	colCounts := map[string]int{}
+	for _, e := range entries {
+		total++
+		if e.Channel != "" {
+			colCounts[e.Channel]++
+		}
+		for _, t := range ExpandTags(e.Tags) {
+			tagCounts[t]++
+		}
+	}
+	sorted := func(m map[string]int) []DocFacet {
+		out := make([]DocFacet, 0, len(m))
+		for name, count := range m {
+			out = append(out, DocFacet{Name: name, Count: count})
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].Count != out[j].Count {
+				return out[i].Count > out[j].Count
+			}
+			return out[i].Name < out[j].Name
+		})
+		return out
+	}
+	return sorted(tagCounts), sorted(colCounts), total
 }
 
 // ListDocumentsPaged returns one page of the ledger, newest first, together

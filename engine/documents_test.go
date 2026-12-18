@@ -265,7 +265,7 @@ func TestImportDocuments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "two.txt"), []byte("the second document"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.ImportDocuments(src, "import", "", false, 0, nil)
+	res, err := e.ImportDocuments(src, "import", "", false, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestImportDocuments(t *testing.T) {
 		t.Fatalf("expected 2 imported documents, got %d", res.Imported)
 	}
 	// The second import finds the same bodies and skips them.
-	res2, err := e.ImportDocuments(src, "import", "", false, 0, nil)
+	res2, err := e.ImportDocuments(src, "import", "", false, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestImportDocumentsRefusesNonUTF8WithAReason(t *testing.T) {
 	write("book.txt", withBOM(utf16Bytes("不焦虑了\r\n第一章\r\n", false), false))
 	write("note.txt", []byte{0xC4, 0xE3, 0xBA, 0xC3}) // 你好 in GBK
 
-	res, err := e.ImportDocuments(src, "import", "", false, 0, nil)
+	res, err := e.ImportDocuments(src, "import", "", false, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,5 +308,151 @@ func TestImportDocumentsRefusesNonUTF8WithAReason(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("the import report is missing %q:\n%s", want, joined)
 		}
+	}
+}
+
+// The browse filter's tag matching is prefix-aware in both directions: a
+// parent filter catches subtree documents, and a subtree filter catches the
+// parent document. Empty filters match everything.
+func TestDocListFilterTagMatching(t *testing.T) {
+	meta := func(tags ...string) DocMeta { return DocMeta{Tags: tags} }
+	cases := []struct {
+		name  string
+		f     DocListFilter
+		tags  []string
+		want  bool
+	}{
+		{"no filter matches all", DocListFilter{}, []string{"任何"}, true},
+		{"exact match", DocListFilter{Tags: []string{"技術"}}, []string{"技術"}, true},
+		{"parent filter catches subtree", DocListFilter{Tags: []string{"宗教"}}, []string{"宗教/聖經"}, true},
+		{"grandparent filter catches deep tag", DocListFilter{Tags: []string{"生活"}}, []string{"生活/健康/作息"}, true},
+		{"subtree filter catches parent", DocListFilter{Tags: []string{"宗教/聖經"}}, []string{"宗教"}, true},
+		{"unrelated tag does not match", DocListFilter{Tags: []string{"技術"}}, []string{"宗教"}, false},
+		{"sibling prefix does not match", DocListFilter{Tags: []string{"宗教"}}, []string{"宗教教育"}, false},
+		{"any-of across tags", DocListFilter{Tags: []string{"技術", "宗教"}}, []string{"宗教/哲學"}, true},
+		{"whitespace filter ignored", DocListFilter{Tags: []string{"  "}}, []string{"技術"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.f.matches(meta(c.tags...)); got != c.want {
+				t.Errorf("matches(%v) = %v, want %v", c.tags, got, c.want)
+			}
+		})
+	}
+}
+
+// Indexing a vaulted document lifts its front-matter tags into the chunk
+// metadata, even when the caller (an index job) passes none. Caller metadata
+// still wins.
+func TestIndexDocumentLiftsFrontMatterTags(t *testing.T) {
+	srv := fakeEmbeddingServer(t)
+	e := newWebEngine(t, srv.URL)
+
+	f, err := e.FileDocument(Document{
+		Channel: "upload", Title: "tagged book", Text: "the book body", Tags: []string{"宗教/聖經"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.IndexDocumentOn(BackendVectra, f.Path, "book_cache", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ChunksIndexed == 0 {
+		t.Fatal("no chunks indexed")
+	}
+	fs := e.FileStore()
+	if fs == nil {
+		t.Fatal("no file store")
+	}
+	tags := fs.ListTags("book_cache")
+	if tags["宗教/聖經"] == 0 {
+		t.Errorf("chunk metadata lacks the lifted tag; ListTags = %v", tags)
+	}
+	// The prefix closure counts toward the parent too.
+	if tags["宗教"] == 0 {
+		t.Errorf("prefix closure missing; ListTags = %v", tags)
+	}
+
+	// Caller metadata wins over the front-matter.
+	if _, err := e.IndexDocumentOn(BackendVectra, f.Path, "book_cache",
+		map[string]string{"tags": "自訂"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	tags = fs.ListTags("book_cache")
+	if tags["自訂"] == 0 {
+		t.Errorf("caller metadata should win; ListTags = %v", tags)
+	}
+}
+
+// Retagging sweeps every collection on disk and patches the chunk metadata
+// in place: no re-embedding, yet tag_tree and BM25 see the new tags right
+// away. A document that was never indexed must retag without error.
+func TestRetagDocumentPatchesChunksWithoutReembedding(t *testing.T) {
+	srv := fakeEmbeddingServer(t)
+	e := newWebEngine(t, srv.URL)
+
+	f, err := e.FileDocument(Document{
+		Channel: "upload", Title: "untagged book", Text: "the book body",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.IndexDocumentOn(BackendVectra, f.Path, "book_cache", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Before the retag the collection carries no tags.
+	if got := e.FileStore().ListTags("book_cache"); len(got) != 0 {
+		t.Fatalf("expected no tags before retag, got %v", got)
+	}
+	if err := e.RetagDocument(f.Rel, []string{"技術/計算機"}); err != nil {
+		t.Fatal(err)
+	}
+	got := e.FileStore().ListTags("book_cache")
+	if got["技術"] == 0 || got["技術/計算機"] == 0 {
+		t.Errorf("chunk metadata not patched in place; ListTags = %v", got)
+	}
+	// The ledger row carries the new tags too.
+	found := false
+	for _, entry := range e.ListDocuments("upload", 10) {
+		if entry.Path == f.Rel && len(entry.Tags) == 1 && entry.Tags[0] == "技術/計算機" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("ledger does not show the retagged document")
+	}
+	// A document in no collection retags cleanly (the sweep skips it).
+	g, err := e.FileDocument(Document{Channel: "upload", Title: "never indexed", Text: "body"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.RetagDocument(g.Rel, []string{"筆記"}); err != nil {
+		t.Errorf("retag of an unindexed document: %v", err)
+	}
+}
+
+// An import can carry shared tags: every filed document lands them in its
+// front-matter and ledger row, so the browse view sees them right away.
+func TestImportDocumentsCarriesTags(t *testing.T) {
+	e := newVaultEngine(t)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "book.md"), []byte("# One\n\nthe first document"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.ImportDocuments(src, "import", "", false, 0, []string{" 書籍 ", "#宗教/聖經", "書籍"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Imported != 1 {
+		t.Fatalf("expected 1 imported, got %d", res.Imported)
+	}
+	entries := e.ListDocuments("import", 10)
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 ledger entry, got %d", len(entries))
+	}
+	got := entries[0].Tags
+	if len(got) != 2 || got[0] != "書籍" || got[1] != "宗教/聖經" {
+		t.Errorf("tags = %v, want [書籍 宗教/聖經] (trimmed, '#' stripped, de-duplicated)", got)
 	}
 }

@@ -5,8 +5,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -368,5 +370,193 @@ func TestDocumentDownloadStreamsOriginalFile(t *testing.T) {
 	h.handleDocumentDownload(rec, req)
 	if rec.Code != 404 {
 		t.Fatalf("escape attempt: status = %d, want 404", rec.Code)
+	}
+}
+
+// The browse view filters the ledger differently from search: the agent
+// channel stays out unless asked for, and tag facets match hierarchically in
+// both directions (a parent filter catches subtree documents).
+func TestDocumentBrowseFilters(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	file := func(channel, title string, tags []string) {
+		if _, err := eng.FileDocument(engine.Document{
+			Channel: channel, Title: title, Text: "body of " + title, Tags: tags,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file("agent", "agent noise", nil)
+	file("import", "religious notes", []string{"宗教/聖經"})
+	file("upload", "tech book", []string{"技術"})
+
+	list := func(query string) int {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/documents?limit=50"+query, nil)
+		rec := httptest.NewRecorder()
+		h.handleDocuments(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			Total int `json:"total"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp.Total
+	}
+	if got := list("&exclude=agent"); got != 2 {
+		t.Errorf("exclude=agent: got %d, want 2", got)
+	}
+	if got := list(""); got != 3 {
+		t.Errorf("no filter: got %d, want 3", got)
+	}
+	// An explicit channel pick is deliberate: exclusion does not apply.
+	if got := list("&channel=agent"); got != 1 {
+		t.Errorf("channel=agent: got %d, want 1", got)
+	}
+	// Prefix-aware tag filter: the parent catches the subtree document.
+	if got := list("&tags=" + url.QueryEscape("宗教")); got != 1 {
+		t.Errorf("tag 宗教: got %d, want 1", got)
+	}
+	if got := list("&tags=" + url.QueryEscape("技術")); got != 1 {
+		t.Errorf("tag 技術: got %d, want 1", got)
+	}
+	if got := list("&tags=" + url.QueryEscape("無")); got != 0 {
+		t.Errorf("unknown tag: got %d, want 0", got)
+	}
+}
+
+// Facets count a document toward every prefix of its tags, so the browse tree
+// shows usable totals at each level.
+func TestDocumentFacetsPrefixClosure(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	if _, err := eng.FileDocument(engine.Document{
+		Channel: "upload", Title: "book a", Text: "first book body", Tags: []string{"宗教/聖經"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.FileDocument(engine.Document{
+		Channel: "upload", Title: "book b", Text: "second book body", Tags: []string{"宗教"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/api/documents/facets", nil)
+	rec := httptest.NewRecorder()
+	h.handleDocFacets(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Tags     []engine.DocFacet `json:"tags"`
+		Channels []engine.DocFacet `json:"channels"`
+		Total    int               `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Total != 2 {
+		t.Errorf("total = %d, want 2", resp.Total)
+	}
+	counts := map[string]int{}
+	for _, tf := range resp.Tags {
+		counts[tf.Name] = tf.Count
+	}
+	if counts["宗教"] != 2 {
+		t.Errorf("宗教 count = %d, want 2 (both documents)", counts["宗教"])
+	}
+	if counts["宗教/聖經"] != 1 {
+		t.Errorf("宗教/聖經 count = %d, want 1", counts["宗教/聖經"])
+	}
+}
+
+// Retagging rewrites the front-matter and appends a ledger row; the listing
+// must show the new tags right away.
+func TestDocumentRetag(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	f, err := eng.FileDocument(engine.Document{
+		Channel: "upload", Title: "a book", Text: "the book body",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"path":` + strconv.Quote(f.Rel) + `,"tags":["書籍","宗教/聖經","書籍"]}`
+	req := httptest.NewRequest("POST", "/api/documents/tags", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.handleDocTags(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Tags []string `json:"tags"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	// Duplicates collapse; order is preserved.
+	if len(out.Tags) != 2 || out.Tags[0] != "書籍" || out.Tags[1] != "宗教/聖經" {
+		t.Errorf("tags = %v, want [書籍 宗教/聖經]", out.Tags)
+	}
+	// The ledger row carries them.
+	entries := eng.ListDocuments("", 10)
+	found := false
+	for _, e := range entries {
+		if e.Path == f.Rel && len(e.Tags) == 2 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("ledger does not show the new tags for %s", f.Rel)
+	}
+	// The file on disk carries them in its front-matter.
+	raw, err := os.ReadFile(filepath.Join(eng.DocumentsDir(), filepath.FromSlash(f.Rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "宗教/聖經") {
+		t.Errorf("front-matter lacks the new tag:\n%s", string(raw[:min(200, len(raw))]))
+	}
+}
+
+// An upload can carry tags: they land in the front-matter and the ledger row.
+func TestDocumentUploadCarriesTags(t *testing.T) {
+	h, _ := newDocumentHandler(t)
+	var buf strings.Builder
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", "note.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("a tagged note")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.WriteField("tags", "書籍, #宗教/哲學 ,"); err != nil {
+		t.Fatal(err)
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents/upload", strings.NewReader(buf.String()))
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.handleDocumentUpload(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(h.eng.DocumentsDir(), filepath.FromSlash(resp.Path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "書籍") || !strings.Contains(text, "宗教/哲學") {
+		t.Errorf("front-matter lacks the upload tags:\n%s", text[:min(300, len(text))])
+	}
+	// The leading '#' is stripped for storage uniformity.
+	if strings.Contains(text, "#宗教") {
+		t.Errorf("the '#' prefix should be stripped:\n%s", text[:min(300, len(text))])
 	}
 }

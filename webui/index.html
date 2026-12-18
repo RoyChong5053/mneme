@@ -237,12 +237,22 @@
     </div>
     <span class="spacer"></span>
     <span class="prov upload-box">
+      <input type="text" id="up-tags" placeholder="tags, comma separated" aria-label="Tags for this upload" size="18">
       <input type="file" id="up-file" aria-label="Choose a file to upload">
       <button onclick="withBusy(this, () => upload())">Upload file</button>
-      <button class="help" aria-label="How files are named and filed" title="Files land in <date>/<channel>/<category>/ and are named after a hash of their content, so the same text filed twice is stored once.">?</button>
+      <button class="help" aria-label="How files are named and filed" title="Files land in <date>/<channel>/<category>/ and are named after a hash of their content, so the same text filed twice is stored once. Tags ride along into the front-matter and the chunks on the next index.">?</button>
     </span>
   </div>
-  <div class="table-wrap"><table id="ftbl"><thead><tr><th>Document</th><th>Filed</th><th>Channel</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
+  <div class="toolbar" id="lib-facets" aria-label="Browse filters">
+    <span class="field-label">Browse</span>
+    <span id="lib-tags" class="tag-cloud inline"></span>
+    <span class="spacer"></span>
+    <div class="field narrow"><label for="lib-channel">Channel</label>
+      <select id="lib-channel" onchange="libReload()"><option value="">all (no agent)</option></select>
+    </div>
+    <label class="check" title="Agent notes are hidden from browsing by default so the vault stays quiet; search still reaches them."><input type="checkbox" id="lib-agent" onchange="libReload()"> include agent</label>
+  </div>
+  <div class="table-wrap"><table id="ftbl"><thead><tr><th>Document</th><th>Tags</th><th>Filed</th><th>Channel</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
   <div class="pager" id="doc-pager">
     <label class="check" title="Documents per page">per page
       <select id="doc-size" onchange="loadDocs(0)">

@@ -124,6 +124,8 @@ func (h *Handler) Routes() http.Handler {
 	// The documents vault: the raw-text corpus. The listing comes from the
 	// ledger and the search from ripgrep, so nothing walks the corpus.
 	mux.HandleFunc("GET /api/documents", h.requireAuth(h.handleDocuments))
+	mux.HandleFunc("GET /api/documents/facets", h.requireAuth(h.handleDocFacets))
+	mux.HandleFunc("POST /api/documents/tags", h.requireAuth(h.handleDocTags))
 	mux.HandleFunc("GET /api/documents/search", h.requireAuth(h.handleDocumentSearch))
 	mux.HandleFunc("GET /api/documents/raw", h.requireAuth(h.handleDocumentRaw))
 	mux.HandleFunc("GET /api/documents/download", h.requireAuth(h.handleDocumentDownload))

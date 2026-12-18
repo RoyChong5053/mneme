@@ -583,9 +583,9 @@ func (f *FileStore) KeywordSearch(collection string, query string, limit int, fi
 			if it.Metadata != nil {
 				text, _ = it.Metadata["text"].(string)
 				// Append tags so BM25 catches exact tokens (DSPD, GT20…).
-				// The stored metadata map is map[string]string, so it has
-				// to be read as such.
-				if md, ok := it.Metadata["metadata"].(map[string]string); ok {
+				// chunkMetadata normalizes the fresh (map[string]string) and
+				// on-disk (map[string]any) shapes alike.
+				if md := chunkMetadata(it.Metadata); md != nil {
 					if tg := md["tags"]; tg != "" {
 						text += " " + strings.ReplaceAll(strings.ReplaceAll(tg, "/", " "), ",", " ")
 					}
@@ -720,14 +720,11 @@ func (f *FileStore) ListTags(collection string) map[string]int {
 			continue
 		}
 		for _, it := range idx.Items {
-			md, ok := it.Metadata["metadata"].(map[string]any)
-			if !ok {
-				continue
-			}
+			md := chunkMetadata(it.Metadata)
 			var tags []string
-			if ex, _ := md["tags_expanded"].(string); ex != "" {
+			if ex := md["tags_expanded"]; ex != "" {
 				tags = strings.Split(ex, ",")
-			} else if tg, _ := md["tags"].(string); tg != "" {
+			} else if tg := md["tags"]; tg != "" {
 				tags = ExpandTags(strings.Split(tg, ","))
 			}
 			for _, t := range tags {
@@ -738,6 +735,28 @@ func (f *FileStore) ListTags(collection string) map[string]int {
 		}
 	}
 	return counts
+}
+
+// PatchTagsIfIndexed rewrites the tags/tags_expanded fields of one source's
+// chunk metadata in place, when the source is indexed in the collection. No
+// re-embedding: BM25 and tag_tree read tags at query time, so the patch takes
+// effect immediately. A missing collection or source is not an error — the
+// document simply is not indexed there — so a batch retag can sweep every
+// collection without pre-checking membership.
+func (f *FileStore) PatchTagsIfIndexed(collection, sourceFile string, tags []string) error {
+	f.mu.RLock()
+	cat, err := f.loadCatalog(collection)
+	f.mu.RUnlock()
+	if err != nil || cat == nil {
+		return nil
+	}
+	if _, ok := cat.Sources[sourceFile]; !ok {
+		return nil
+	}
+	return f.TouchSource(collection, sourceFile, map[string]string{
+		"tags":          strings.Join(tags, ","),
+		"tags_expanded": strings.Join(ExpandTags(tags), ","),
+	})
 }
 
 // SampleText is one stored chunk for vector spot-checks.
@@ -1401,6 +1420,27 @@ func parsePointID(id string) any {
 	return id
 }
 
+// chunkMetadata normalizes a chunk's nested "metadata" payload to
+// map[string]string. The same map is map[string]string while it sits in the
+// write cache (freshly indexed) and map[string]any after a JSON round-trip
+// through index.json (loaded from disk), so every reader must go through
+// this helper instead of type-asserting one concrete shape.
+func chunkMetadata(md map[string]any) map[string]string {
+	switch m := md["metadata"].(type) {
+	case map[string]string:
+		return m
+	case map[string]any:
+		out := make(map[string]string, len(m))
+		for k, v := range m {
+			if s, ok := v.(string); ok {
+				out[k] = s
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 func cloneAnyMap(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
@@ -1426,7 +1466,7 @@ func matchChunkID(itemID string, itemMeta map[string]any, idSet map[string]bool)
 		if h, ok := itemMeta["hash"]; ok && idSet[fmt.Sprintf("%v", h)] {
 			return true
 		}
-		if md, ok := itemMeta["metadata"].(map[string]string); ok {
+		if md := chunkMetadata(itemMeta); md != nil {
 			if sha := md["content_sha"]; sha != "" && idSet[sha] {
 				return true
 			}

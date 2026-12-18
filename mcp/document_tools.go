@@ -258,7 +258,7 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 		Description: "File a folder of raw material into the documents vault. " +
 			"Every text file in the folder is filed by machine: dated, categorized and named after its content hash. " +
 			"Files that are already in the vault are skipped instead of copied twice. " +
-			"Pass a collection to vectorize them at the same time.",
+			"Pass a collection to vectorize them at the same time, and tags to file them under a browse category.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -269,6 +269,10 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 				"collection": map[string]any{
 					"type":        "string",
 					"description": "Optional: collection to vectorize the imported documents into.",
+				},
+				"tags": map[string]any{
+					"type":        "string",
+					"description": "Optional: comma-separated tags filed onto every imported document (e.g. \"書籍,宗教/聖經\"). Hierarchical tags use '/' and show up in the browse view and tag search.",
 				},
 				"reindex": map[string]any{
 					"type":        "boolean",
@@ -287,12 +291,20 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 			return nil, fmt.Errorf("path is required")
 		}
 		collection := strings.TrimSpace(getStringArg(args, "collection", ""))
+		var tags []string
+		if raw := strings.TrimSpace(getStringArg(args, "tags", "")); raw != "" {
+			for _, p := range strings.Split(raw, ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					tags = append(tags, p)
+				}
+			}
+		}
 		reindex := getBoolArg(args, "reindex", collection != "")
 		maxFiles := getIntArg(args, "max_files", 200)
 		if maxFiles <= 0 {
 			maxFiles = 200
 		}
-		res, err := eng.ImportDocuments(path, "import", collection, reindex, maxFiles, nil)
+		res, err := eng.ImportDocuments(path, "import", collection, reindex, maxFiles, tags, nil)
 		if err != nil {
 			return nil, err
 		}

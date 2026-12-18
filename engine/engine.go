@@ -1362,6 +1362,16 @@ func (e *Engine) indexDocumentInternal(backend, path, collectionID string, metad
 		metadata = make(map[string]string)
 	}
 	metadata["source"] = path
+	// A vaulted document carries its tags in the front-matter. Lift them into
+	// the chunk metadata so tag_tree, BM25 and payload filters see them even
+	// when the caller (an index job) passes no metadata of its own. Caller
+	// metadata wins: only fill in when no tags were given.
+	if _, ok := metadata["tags"]; !ok {
+		if fm, _, ferr := parseDocFrontMatter(data); ferr == nil && len(fm.Tags) > 0 {
+			metadata["tags"] = strings.Join(fm.Tags, ",")
+			metadata["tags_expanded"] = strings.Join(ExpandTags(fm.Tags), ",")
+		}
+	}
 
 	sum := sha256.Sum256(data)
 	embedProvider, embedModel, embedDim, embedDistance := e.activeEmbedProvenance()

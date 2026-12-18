@@ -36,6 +36,11 @@ type docRow struct {
 // so the dashboard can draw a pager without a second round trip.
 func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	// Browse filters: tags keep documents carrying ANY of them (prefix-aware),
+	// exclude leaves channels out (the Library view hides agent noise by
+	// default; the toggle simply stops sending it).
+	tags := splitListParam(r.URL.Query().Get("tags"))
+	exclude := splitListParam(r.URL.Query().Get("exclude"))
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 1000 {
@@ -48,7 +53,11 @@ func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 			offset = n
 		}
 	}
-	entries, total := h.eng.ListDocumentsPaged(channel, offset, limit)
+	entries, total := h.eng.ListDocumentsFiltered(engine.DocListFilter{
+		Channel: channel,
+		Exclude: exclude,
+		Tags:    tags,
+	}, offset, limit)
 	rows := make([]docRow, 0, len(entries))
 	for _, e := range entries {
 		rows = append(rows, docRow{DocEntry: e, DocsPath: h.eng.DocsPath(e.Path)})
@@ -63,6 +72,72 @@ func (h *Handler) handleDocuments(w http.ResponseWriter, r *http.Request) {
 		"offset":    offset,
 		"limit":     limit,
 	})
+}
+
+// handleDocFacets aggregates the vault's tags and channels for the browse
+// view: the facet sidebar of the Library panel.
+func (h *Handler) handleDocFacets(w http.ResponseWriter, r *http.Request) {
+	tags, channels, total := h.eng.DocFacets()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tags":     tags,
+		"channels": channels,
+		"total":    total,
+	})
+}
+
+// handleDocTags re-tags one vaulted document: front-matter rewrite, a fresh
+// ledger row (append-only, newest wins), and an in-place chunk-metadata patch
+// in every collection that indexed it (no re-embedding, so tag_tree and BM25
+// see the new tags right away).
+func (h *Handler) handleDocTags(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string   `json:"path"`
+		Tags []string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err))
+		return
+	}
+	path := strings.TrimSpace(body.Path)
+	if path == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("path is required"))
+		return
+	}
+	clean := make([]string, 0, len(body.Tags))
+	seen := map[string]bool{}
+	for _, t := range body.Tags {
+		t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#"))
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		clean = append(clean, t)
+	}
+	if err := h.eng.RetagDocument(path, clean); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := h.eng.AppendHistory(engine.HistoryEntry{Op: "retag", File: path, OK: true}); err != nil {
+		log.Printf("history append failed: %v", err)
+	}
+	log.Printf("retag %s: [%s]", path, strings.Join(clean, ","))
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "path": path, "tags": clean})
+}
+
+// splitListParam splits a comma-separated query parameter into trimmed,
+// non-empty items.
+func splitListParam(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // handleDocumentSearch searches the raw documents of the vault.
@@ -149,9 +224,10 @@ func (h *Handler) handleDocumentDownload(w http.ResponseWriter, r *http.Request)
 // a background job: a big folder takes minutes.
 func (h *Handler) handleDocumentImport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path       string `json:"path"`
-		Collection string `json:"collection"`
-		Reindex    bool   `json:"reindex"`
+		Path       string   `json:"path"`
+		Collection string   `json:"collection"`
+		Tags       []string `json:"tags"`
+		Reindex    bool     `json:"reindex"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err))
@@ -165,7 +241,7 @@ func (h *Handler) handleDocumentImport(w http.ResponseWriter, r *http.Request) {
 	collection := strings.TrimSpace(body.Collection)
 	reindex := body.Reindex || collection != ""
 	job := h.jobs.Submit(jobs.KindImport, func() (any, error) {
-		return h.eng.ImportDocuments(path, engine.DocChannelImport, collection, reindex, 0, nil)
+		return h.eng.ImportDocuments(path, engine.DocChannelImport, collection, reindex, 0, body.Tags, nil)
 	})
 	writeJSON(w, http.StatusAccepted, job)
 }
@@ -210,11 +286,22 @@ func (h *Handler) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	if ext == "" {
 		ext = ".md"
 	}
+	// Optional tags ride along with the upload (comma separated): they land in
+	// the front-matter and, on the next index, in the chunk metadata.
+	var tags []string
+	if raw := strings.TrimSpace(r.FormValue("tags")); raw != "" {
+		for _, p := range strings.Split(raw, ",") {
+			if p = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(p), "#")); p != "" {
+				tags = append(tags, p)
+			}
+		}
+	}
 	file, err := h.eng.FileDocument(engine.Document{
 		Channel: engine.DocChannelUpload,
 		Title:   name,
 		Text:    string(data),
 		Ext:     ext,
+		Tags:    tags,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
