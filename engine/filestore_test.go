@@ -450,3 +450,44 @@ func TestTagReadersSeeBothMetadataShapes(t *testing.T) {
 	fs.dropCachedCollection("shape_cache")
 	check("on-disk")
 }
+
+// A catalog key records the source path verbatim at index time. A directory
+// rename — kept behind a compatibility symlink, like ~/app/rag-mcp-server →
+// ~/app/mneme — can leave the same file catalogued under the old spelling
+// while callers hand over the new one. Lookups must resolve both spellings
+// to one entry, or a retag silently skips the chunk patch and a repeated
+// ingest re-embeds what is already stored.
+func TestSourceLookupSurvivesPathRename(t *testing.T) {
+	fs, docs, _ := newTestStore(t)
+	real := filepath.Join(docs, "renamed", "book.md")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte("the book body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The old directory name survives as a symlink; the file was indexed
+	// through it, so the catalog key carries the old spelling.
+	oldName := filepath.Join(filepath.Dir(docs), "oldname")
+	if err := os.Symlink(docs, oldName); err != nil {
+		t.Fatal(err)
+	}
+	cataloged := filepath.Join(oldName, "renamed", "book.md")
+	if err := fs.UpsertPoints("col_a", []Point{pt(1, cataloged, []float32{0.1, 0.2}, "the book body")}); err != nil {
+		t.Fatal(err)
+	}
+	fs.UpdateCatalogMeta("col_a", cataloged, "sha-abc", 0, 0, "", "")
+
+	// Retag via the NEW spelling: the chunk metadata must still be patched.
+	if err := fs.PatchTagsIfIndexed("col_a", real, []string{"book/哲学"}); err != nil {
+		t.Fatal(err)
+	}
+	fs.dropCachedCollection("col_a")
+	if got := fs.ListTags("col_a"); got["book"] == 0 || got["book/哲学"] == 0 {
+		t.Errorf("retag through the new path missed the catalogued file: %v", got)
+	}
+	// Dedup via the NEW spelling: the recorded SHA must still be found.
+	if got := fs.SourceSHA("col_a", real); got != "sha-abc" {
+		t.Errorf("SourceSHA through the new path = %q, want sha-abc", got)
+	}
+}

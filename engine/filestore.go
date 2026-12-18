@@ -750,13 +750,35 @@ func (f *FileStore) PatchTagsIfIndexed(collection, sourceFile string, tags []str
 	if err != nil || cat == nil {
 		return nil
 	}
-	if _, ok := cat.Sources[sourceFile]; !ok {
+	key, ok := f.resolveSourceKey(cat, sourceFile)
+	if !ok {
 		return nil
 	}
-	return f.TouchSource(collection, sourceFile, map[string]string{
+	return f.TouchSource(collection, key, map[string]string{
 		"tags":          strings.Join(tags, ","),
 		"tags_expanded": strings.Join(ExpandTags(tags), ","),
 	})
+}
+
+// resolveSourceKey finds the catalog key a source file is stored under. The
+// exact spelling recorded at index time usually matches, but a directory
+// rename (rag-mcp-server → mneme, kept as a compatibility symlink) can leave
+// the same file catalogued under an older path while callers hand over the
+// new one. Fall back to comparing inodes so both spellings resolve.
+func (f *FileStore) resolveSourceKey(cat *vectraCatalog, sourceFile string) (string, bool) {
+	if _, ok := cat.Sources[sourceFile]; ok {
+		return sourceFile, true
+	}
+	target, err := os.Stat(sourceFile)
+	if err != nil {
+		return "", false
+	}
+	for key := range cat.Sources {
+		if st, err := os.Stat(key); err == nil && os.SameFile(st, target) {
+			return key, true
+		}
+	}
+	return "", false
 }
 
 // SampleText is one stored chunk for vector spot-checks.
@@ -920,11 +942,11 @@ func (f *FileStore) SourceSHA(collection, sourceFile string) string {
 	if err != nil || cat == nil {
 		return ""
 	}
-	meta, ok := cat.Sources[sourceFile]
+	key, ok := f.resolveSourceKey(cat, sourceFile)
 	if !ok {
 		return ""
 	}
-	return meta.SHA256
+	return cat.Sources[key].SHA256
 }
 
 // TouchSource updates the chunk metadata of one source file without

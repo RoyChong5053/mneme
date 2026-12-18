@@ -317,10 +317,10 @@ func TestImportDocumentsRefusesNonUTF8WithAReason(t *testing.T) {
 func TestDocListFilterTagMatching(t *testing.T) {
 	meta := func(tags ...string) DocMeta { return DocMeta{Tags: tags} }
 	cases := []struct {
-		name  string
-		f     DocListFilter
-		tags  []string
-		want  bool
+		name string
+		f    DocListFilter
+		tags []string
+		want bool
 	}{
 		{"no filter matches all", DocListFilter{}, []string{"任何"}, true},
 		{"exact match", DocListFilter{Tags: []string{"技術"}}, []string{"技術"}, true},
