@@ -93,7 +93,9 @@ func TestUnsavedSettingsBarIsGlobalAndWired(t *testing.T) {
 
 // Settings is one page with Retrieval, Web Search and Maintenance tabs, and
 // its nav entry sits in the bottom group. Health check and registry backup
-// belong in Maintenance rather than the global top bar.
+// belong in Maintenance rather than the global top bar. The brand (mark +
+// name) sits at the top of the sidebar nav, not in a page-top masthead: the
+// rail carries the identity and the content column stays pure content.
 func TestSettingsPageConsolidatesTools(t *testing.T) {
 	raw, err := os.ReadFile("index.html")
 	if err != nil {
@@ -112,11 +114,15 @@ func TestSettingsPageConsolidatesTools(t *testing.T) {
 		!strings.Contains(page, `href="#/settings" class="nav-item" data-page="settings"`) {
 		t.Error("Settings nav entry is missing from the bottom nav group")
 	}
-	if !strings.Contains(page, `class="console-desc"`) || !strings.Contains(page, `class="console-id"`) {
-		t.Error("the console title/description header is missing")
+	if !strings.Contains(page, `class="nav-brand"`) {
+		t.Error("the brand block is missing from the sidebar nav")
 	}
-	if strings.Contains(page, `class="nav-brand"`) {
-		t.Error("nav-brand should no longer live in the sidebar")
+	// The masthead was folded into the sidebar: the page-top title/description
+	// must be gone, and the brand must live in the nav (checked above).
+	for _, gone := range []string{`class="console-id"`, `class="console-desc"`, `class="console-meta"`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("index.html still contains %s — the masthead should have folded into the sidebar", gone)
+		}
 	}
 	if !strings.Contains(page, `id="nav-toggle"`) {
 		t.Error("the sidebar hide/show toggle is missing")
