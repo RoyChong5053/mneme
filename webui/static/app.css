@@ -25,9 +25,12 @@
   --info-soft: rgba(124, 196, 232, .13);
   --radius: 12px;
   --radius-sm: 8px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --shadow: 0 12px 36px rgba(0, 0, 0, .45);
+  --font: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shadow: 0 16px 40px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .04);
+  --inner-glow: inset 0 1px 0 rgba(255, 255, 255, .045);
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --surface-glass: rgba(20, 25, 34, .82);
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -53,7 +56,9 @@
     --bad-soft: rgba(194, 47, 47, .09);
     --info: #12658c;
     --info-soft: rgba(18, 101, 140, .09);
-    --shadow: 0 10px 30px rgba(23, 35, 52, .16);
+    --shadow: 0 12px 32px rgba(23, 35, 52, .14), 0 0 0 1px rgba(23, 35, 52, .05);
+    --inner-glow: inset 0 1px 0 rgba(255, 255, 255, .8);
+    --surface-glass: rgba(255, 255, 255, .86);
   }
 }
 * { box-sizing: border-box; }
@@ -93,12 +98,13 @@ a { color: var(--accent); }
 .console-id { min-width: 0; flex: 1 1 320px; }
 .console-id h1 { display: flex; align-items: center; gap: 10px; font-size: 21px; letter-spacing: -.02em; line-height: 1.25; }
 .brand-mark {
-  width: 28px; height: 28px; flex: none; border-radius: 8px; color: #fff;
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent-2));
+  width: 26px; height: 26px; flex: none; border-radius: 7px; color: #fff;
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 2px 8px rgba(99, 102, 241, .3);
   display: inline-flex; align-items: center; justify-content: center;
 }
-.brand-mark svg { width: 15px; height: 15px; }
-.console-desc { margin: 3px 0 0; color: var(--muted); font-size: 13px; max-width: 72ch; }
+.brand-mark svg { width: 14px; height: 14px; }
+.console-desc { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; max-width: 72ch; }
 .console-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .nav-toggle { margin-top: 2px; flex: none; }
 #layout.nav-collapsed #nav { display: none; }
@@ -159,7 +165,8 @@ a { color: var(--accent); }
 }
 .nav-badge.pulse { animation: job-pulse 1.5s ease-in-out infinite; }
 .page { display: none; }
-.page.active { display: block; }
+.page.active { display: block; animation: page-in .18s var(--ease); }
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
 /* ---- save bar ---- */
 /* One control for the whole settings form. /api/settings takes a patch of the
@@ -168,8 +175,8 @@ a { color: var(--accent); }
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom));
   width: min(940px, calc(100vw - 32px)); z-index: 120;
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; background: var(--surface);
-  border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 10px 14px; background: var(--surface-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow), var(--inner-glow);
 }
 #savebar.hidden { display: none; }
 #savebar-msg { font-size: 13px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
@@ -187,6 +194,7 @@ button.help:hover { color: var(--text); border-color: var(--accent); }
 /* ---- panels ---- */
 .panel {
   border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--inner-glow);
   border-radius: var(--radius); padding: 20px 22px; margin-top: 16px;
   min-width: 0; max-width: 100%; overflow: hidden;
 }
@@ -236,18 +244,19 @@ button {
   font: inherit; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; margin: 1px;
-  transition: background .12s, border-color .12s, filter .12s;
+  transition: background .14s var(--ease), border-color .14s var(--ease), filter .14s var(--ease), transform .1s var(--ease);
 }
 button:hover { background: var(--surface-hover); border-color: var(--accent); }
-button:active { transform: translateY(1px); filter: brightness(1.2); }
+button:active { transform: translateY(1px); filter: brightness(1.12); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: .45; cursor: default; }
 button svg { width: 15px; height: 15px; flex: none; }
 button.primary {
-  background: linear-gradient(120deg, var(--accent-strong), var(--accent-2));
-  border-color: transparent; color: #fff; font-weight: 650;
+  background: linear-gradient(180deg, #6d70f8 0%, var(--accent-strong) 100%);
+  border-color: rgba(255, 255, 255, .12); color: #fff; font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .25);
 }
-button.primary:hover { filter: brightness(1.12); }
+button.primary:hover { filter: brightness(1.08); border-color: rgba(255, 255, 255, .22); }
 /* Destructive actions are ghosts: a filled red block on every card turns the
    page into an alarm panel. The red border carries the warning instead. */
 button.danger { background: transparent; border-color: var(--border-strong); color: var(--bad); }
@@ -363,8 +372,8 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 input[type=checkbox]:not(.switch) { width: 16px; height: 16px; accent-color: var(--accent-strong); margin: 0; vertical-align: -3px; }
 
 /* ---- tables ---- */
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent); vertical-align: middle; }
 .table-wrap { overflow-x: auto; }
 /* Fixed columns for the compact fields; Collection takes the slack and
    Provenance is a bounded two-line summary instead of an ever-growing cell.
@@ -451,7 +460,7 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
    panel right under the collections table: the table keeps its context, the
    detail keeps its own scroll, and nothing floats over anything. */
 #detail { display: none; }
-#detail.open { display: block; border-color: var(--border-strong); }
+#detail.open { display: block; border-color: var(--border-strong); animation: page-in .18s var(--ease); }
 .detail-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px; }
 .detail-head h3 { margin: 2px 0 4px; overflow-wrap: anywhere; }
 .detail-head .spacer { flex: 1; }
@@ -557,7 +566,7 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .tab:hover { color: var(--text); background: var(--surface-2); border-color: transparent; }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 650; }
 .tab-pane { display: none; }
-.tab-pane.active { display: block; }
+.tab-pane.active { display: block; animation: page-in .16s var(--ease); }
 .danger-zone {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   margin-top: 24px; padding: 14px 16px; border: 1px solid var(--border);
