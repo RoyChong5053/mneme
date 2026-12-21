@@ -2,61 +2,49 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
 
-// EmbeddingClient calls one-api's embedding endpoint
+// EmbeddingClient calls one-api's embedding endpoint.
+//
+// mneme is a thin client for the compute layer: it sends ONE request and waits
+// for one-api's answer. There is no client-side timeout, retry, circuit breaker
+// or backup endpoint here on purpose — channel selection, per-attempt timeouts,
+// retry and failover all belong to one-api (and modeldeck behind it), and the
+// hard wait gate belongs to the calling frontend (TavernLab mcp_timeout,
+// opencode tool timeout, ...). Stacking a second set of timers/retries in
+// mneme is what made recalls die at 95s/170s while the frontend was still
+// willing to wait 300s.
+//
+// The request context is the only cancellation source: when the frontend's
+// gate fires and closes the HTTP call, the in-flight embed is cancelled too.
+// Until then mneme waits — slow is fine, only wrong is not.
 type EmbeddingClient struct {
-	baseURL    string
-	backupURL  string
-	model      string
-	apiKey     string
-	httpClient *http.Client
+	baseURL string
+	model   string
+	apiKey  string
 
-	// timeout is the TOTAL budget for one logical embed across all retries.
-	// It must stay comfortably above one-api's own channel-failover window:
-	// cancelling mid-failover makes one-api see context.Canceled and treat the
-	// request as a user abort — it then neither tries another channel nor
-	// penalizes the bad one (see one-api controller/relay.go). mneme never
-	// cancels early; one-api decides.
-	//
-	// This is the INTERACTIVE budget: a user is waiting for a recall, so it
-	// stays short and a slow channel costs a fast fail-open instead of a
-	// three-minute stall.
-	timeout time.Duration
-
-	// bulkTimeout is the TOTAL budget for one background embed. Background
-	// work has nobody waiting, so it may wait long enough for one-api to
-	// fail over to another channel (RELAY_TIMEOUT) instead of dying at the
-	// interactive deadline. 0 = timeout.
-	bulkTimeout time.Duration
-
-	// limiter caps concurrent embedding POSTs so parallel searches / index
-	// jobs cannot stampede a CPU-only fan-out. Its capacity follows the
+	// limiter caps concurrent BACKGROUND embedding POSTs so parallel searches /
+	// index jobs cannot stampede a CPU-only fan-out. Its capacity follows the
 	// compute mode through concurrency (GPU vs CPU fallback).
 	limiter *dynLimiter
 
 	// queryLimiter caps the INTERACTIVE embedding requests. It is separate
 	// from the bulk limiter on purpose: a background index job must never
-	// delay a query embed behind a queue of batch embeds. With the shared
-	// limiter a recall could wait minutes (the limiter had no fairness), which
-	// is exactly what the search budget could not interrupt.
+	// delay a query embed behind a queue of batch embeds.
 	queryLimiter *dynLimiter
 
 	concurrency func() int
 }
 
-// embedClass says who is asking for an embedding. It decides both the
-// limiter and the budget.
+// embedClass says who is asking for an embedding. It decides which limiter
+// slot the request takes.
 type embedClass int
 
 const (
@@ -65,12 +53,6 @@ const (
 	// classBulk is a background request: an index job, a web ingest.
 	classBulk
 )
-
-// defaultOneAPITimeout is the total per-call budget for embed/rerank when the
-// config leaves it unset. It is deliberately larger than one-api's per-attempt
-// RELAY_TIMEOUT (120s) so one-api gets its fallback chances before mneme
-// reports "unavailable" and lets the frontend fail open.
-const defaultOneAPITimeout = 180 * time.Second
 
 // defaultEmbedConcurrency bounds concurrent embedding POSTs when no compute
 // mode is wired (standalone callers/tests). The engine overrides it.
@@ -106,13 +88,43 @@ func (l *dynLimiter) setLimit(n int) {
 	l.mu.Unlock()
 }
 
-func (l *dynLimiter) acquire() {
+// acquire takes a slot. It always blocks until either a slot is free or ctx
+// is cancelled — waiting in the queue is fine, giving up because the caller
+// went away is the only reason to stop.
+func (l *dynLimiter) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	l.mu.Lock()
+	if l.inUse < l.limit {
+		l.inUse++
+		l.mu.Unlock()
+		return nil
+	}
+	l.mu.Unlock()
+
+	// Wake the wait loop when ctx is cancelled. context.AfterFunc is removed
+	// when acquire returns, so a fast acquire leaves no background goroutine.
+	stop := context.AfterFunc(ctx, func() {
+		l.mu.Lock()
+		l.cond.Broadcast()
+		l.mu.Unlock()
+	})
+	defer stop()
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for l.inUse >= l.limit {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		l.cond.Wait()
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	l.inUse++
-	l.mu.Unlock()
+	return nil
 }
 
 func (l *dynLimiter) release() {
@@ -131,29 +143,21 @@ func (c *EmbeddingClient) SetConcurrencyProvider(f func() int) {
 	c.concurrency = f
 }
 
-// acquire takes a slot from the limiter that belongs to the class.
-//
-// The two classes use different limiters on purpose. Background work used to
-// share one limiter with queries, and because that limiter had no fairness a
-// bulk index job could keep the slot while a recall waited behind it (a
-// search_memory call once took 11 minutes). Now a query embed always has its
-// own slot, so a background ingest can slow the embedding backend down but
-// can never make the user wait for it.
-func (c *EmbeddingClient) acquire(class embedClass) {
+func (c *EmbeddingClient) acquire(ctx context.Context, class embedClass) error {
 	switch class {
 	case classQuery:
 		if c.queryLimiter == nil {
-			return
+			return nil
 		}
-		c.queryLimiter.acquire()
+		return c.queryLimiter.acquire(ctx)
 	default:
 		if c.limiter == nil {
-			return
+			return nil
 		}
 		if c.concurrency != nil {
 			c.limiter.setLimit(c.concurrency())
 		}
-		c.limiter.acquire()
+		return c.limiter.acquire(ctx)
 	}
 }
 
@@ -170,79 +174,26 @@ func (c *EmbeddingClient) release(class embedClass) {
 	}
 }
 
-// NewEmbeddingClient creates a new embedding client.
-// Timeout is 120s to match one-api RELAY_TIMEOUT on m64: single-query
-// embeds return in ~10s through GPU fan-out, but CPU-only fan-out
-// (LOQ down, 5 weak nodes) needs tens of seconds per shard. Bulk index
-// jobs are batched (32/batch) and async. Fallback across one-api channels
-// is one-api's job, so this client only retries briefly (thin retry)
-// instead of stacking a second fallback layer.
-func NewEmbeddingClient(baseURL, backupURL, model, apiKey string) *EmbeddingClient {
+// NewEmbeddingClient creates a new embedding client. It holds no timeout of
+// its own: one-api decides how long an embed takes and the caller's context
+// decides how long anyone is willing to wait.
+func NewEmbeddingClient(baseURL, model, apiKey string) *EmbeddingClient {
 	return &EmbeddingClient{
-		baseURL:   baseURL,
-		backupURL: backupURL,
-		model:     model,
-		apiKey:    apiKey,
-		httpClient: &http.Client{
-			Timeout: defaultOneAPITimeout,
-		},
-		timeout:      defaultOneAPITimeout,
-		bulkTimeout:  defaultOneAPITimeout,
+		baseURL:      baseURL,
+		model:        model,
+		apiKey:       apiKey,
 		limiter:      newDynLimiter(defaultEmbedConcurrency),
 		queryLimiter: newDynLimiter(1),
 	}
 }
 
-// SetTimeout sets the total per-call budget for INTERACTIVE embeds (the
-// query embed of a search). 0 keeps the default. The value is capped so a
-// misconfigured config cannot pin a request forever.
-func (c *EmbeddingClient) SetTimeout(d time.Duration) {
-	if d <= 0 {
-		return
-	}
-	if d > 15*time.Minute {
-		d = 15 * time.Minute
-	}
-	c.timeout = d
-	c.httpClient.Timeout = d
-}
-
-// SetBulkTimeout sets the total per-call budget for BACKGROUND embeds (index
-// jobs, web ingests). It should sit above one-api's channel-failover window
-// (RELAY_TIMEOUT) so a slow channel is survived instead of aborting the whole
-// document at the interactive deadline. 0 keeps the interactive budget.
-func (c *EmbeddingClient) SetBulkTimeout(d time.Duration) {
-	if d <= 0 {
-		return
-	}
-	if d > 30*time.Minute {
-		d = 30 * time.Minute
-	}
-	c.bulkTimeout = d
-}
-
-func (c *EmbeddingClient) budget() time.Duration {
-	if c.timeout <= 0 {
-		return defaultOneAPITimeout
-	}
-	return c.timeout
-}
-
-// bulkBudget is the budget for one background embed call.
-func (c *EmbeddingClient) bulkBudget() time.Duration {
-	if c.bulkTimeout <= 0 {
-		return c.budget()
-	}
-	return c.bulkTimeout
-}
-
-// EmbeddingRequest represents the request to one-api's embedding endpoint
+// EmbeddingRequest represents a request to one-api's embedding endpoint
 type EmbeddingRequest struct {
 	Model string   `json:"model"`
 	Input []string `json:"input"`
 }
 
-// EmbeddingResponse represents the response from one-api's embedding endpoint
+// EmbeddingResponse represents a response from one-api's embedding endpoint
 type EmbeddingResponse struct {
 	Data []struct {
 		Embedding []float32 `json:"embedding"`
@@ -254,36 +205,26 @@ type EmbeddingResponse struct {
 // (LOQ down or VRAM full) should use 8 or lower via BatchSize.
 const defaultEmbedBatchSize = 32
 
-// BatchSize caps texts per embedding POST. 0/negative = default (32).
-// Set per index job from settings.embed_batch_size so operators can flip
-// between GPU-fast (32) and CPU-slow (8) in the WebUI without a restart.
-// Single-text query embeds never reach the batch loop, so search latency is
-// unaffected by this value.
-func (c *EmbeddingClient) batchSize() int {
-	return defaultEmbedBatchSize
-}
-
 // CreateEmbeddings generates embeddings for the given texts with an explicit
 // per-POST batch cap. Use CreateEmbeddings for the default (32); index jobs
 // pass settings.embed_batch_size so CPU-only nights use 8.
 //
 // This is the INTERACTIVE path (a query embed during a search): it uses the
-// interactive budget and the query limiter, so a background ingest cannot
-// delay it.
-func (c *EmbeddingClient) CreateEmbeddings(texts []string) ([][]float32, error) {
-	return c.createEmbeddings(texts, 0, classQuery)
+// query limiter, so a background ingest cannot delay it.
+func (c *EmbeddingClient) CreateEmbeddings(ctx context.Context, texts []string) ([][]float32, error) {
+	return c.createEmbeddings(ctx, texts, 0, classQuery)
 }
 
 // CreateEmbeddingsBatched is CreateEmbeddings with a caller-chosen batch cap
 // (<=0 = default). Batches are sent sequentially to preserve chunk order.
 //
 // This is the BACKGROUND path (index jobs, web ingests): it uses the bulk
-// budget and the bulk limiter.
-func (c *EmbeddingClient) CreateEmbeddingsBatched(texts []string, batchSize int) ([][]float32, error) {
-	return c.createEmbeddings(texts, batchSize, classBulk)
+// limiter.
+func (c *EmbeddingClient) CreateEmbeddingsBatched(ctx context.Context, texts []string, batchSize int) ([][]float32, error) {
+	return c.createEmbeddings(ctx, texts, batchSize, classBulk)
 }
 
-func (c *EmbeddingClient) createEmbeddings(texts []string, batchSize int, class embedClass) ([][]float32, error) {
+func (c *EmbeddingClient) createEmbeddings(ctx context.Context, texts []string, batchSize int, class embedClass) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -292,20 +233,10 @@ func (c *EmbeddingClient) createEmbeddings(texts []string, batchSize int, class 
 		bs = defaultEmbedBatchSize
 	}
 
-	req := EmbeddingRequest{
-		Model: c.model,
-		Input: texts,
-	}
-
 	// Small input: single request (fast path, preserves old behavior)
 	if len(texts) <= bs {
-		// Try primary endpoint first
-		embeddings, err := c.callWithRetry(c.baseURL, req, class)
-		if err != nil && c.backupURL != "" {
-			// Fallback to backup endpoint
-			embeddings, err = c.callWithRetry(c.backupURL, req, class)
-		}
-		return embeddings, err
+		req := EmbeddingRequest{Model: c.model, Input: texts}
+		return c.callEndpoint(ctx, req, class)
 	}
 
 	// Large input: batch sequentially to avoid timeouts
@@ -316,10 +247,7 @@ func (c *EmbeddingClient) createEmbeddings(texts []string, batchSize int, class 
 			end = len(texts)
 		}
 		batchReq := EmbeddingRequest{Model: c.model, Input: texts[start:end]}
-		embeddings, err := c.callWithRetry(c.baseURL, batchReq, class)
-		if err != nil && c.backupURL != "" {
-			embeddings, err = c.callWithRetry(c.backupURL, batchReq, class)
-		}
+		embeddings, err := c.callEndpoint(ctx, batchReq, class)
 		if err != nil {
 			return nil, fmt.Errorf("batch [%d:%d]/%d (batch_size=%d): %w", start, end, len(texts), bs, err)
 		}
@@ -329,107 +257,27 @@ func (c *EmbeddingClient) createEmbeddings(texts []string, batchSize int, class 
 	return all, nil
 }
 
-// apiError carries the HTTP status so the retry wrapper can decide.
-type apiError struct {
-	status     int
-	body       string
-	retryAfter time.Duration
-}
-
-func (e *apiError) Error() string {
-	return fmt.Sprintf("embedding API error %d: %s", e.status, e.body)
-}
-
-// retryable reports whether the error deserves another attempt:
-// rate limits, bad gateways, and transport failures. Auth/validation
-// errors (400/401/403/404/413/422) fail fast.
-func retryable(err error) bool {
-	if err == nil {
-		return false
+// callEndpoint sends one embedding POST and returns the parsed vectors. One
+// attempt, no retry: a transport error or HTTP error is returned verbatim to
+// the caller so the failure is visible (and one-api owns retrying/failover
+// across channels — a second retry layer here just multiplies wall-clock
+// time and hides which layer actually failed).
+func (c *EmbeddingClient) callEndpoint(ctx context.Context, req EmbeddingRequest, class embedClass) ([][]float32, error) {
+	if err := c.acquire(ctx, class); err != nil {
+		return nil, err
 	}
-	if ae, ok := err.(*apiError); ok {
-		switch ae.status {
-		case 429, 500, 502, 503, 504:
-			return true
-		}
-		return false
-	}
-	// Transport errors (connection reset, timeouts) are retryable
-	return true
-}
-
-// callWithRetry runs one logical embedding against one-api within a single
-// total budget, retrying only on a genuine one-api error (5xx/429/transport)
-// and only while time remains. It never cancels one-api mid-failover: one-api
-// owns upstream channel selection, and a client-side cancel makes it treat the
-// request as an user abort (context.Canceled) — no channel fallback, no health
-// penalty. So mneme waits the full budget, then reports "unavailable" and
-// lets the frontend fail open.
-//
-// The budget depends on the class: an interactive query keeps the short
-// budget (a user is waiting), a background job gets the bulk budget, which
-// sits above one-api's own failover window so a slow channel is survived
-// instead of aborting a whole document.
-func (c *EmbeddingClient) callWithRetry(baseURL string, req EmbeddingRequest, class embedClass) ([][]float32, error) {
-	budget := c.budget()
-	if class == classBulk {
-		budget = c.bulkBudget()
-	}
-	deadline := time.Now().Add(budget)
-	backoff := 500 * time.Millisecond
-	const maxAttempts = 3
-	var err error
-	var embeddings [][]float32
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			break
-		}
-		var apiErr *apiError
-		embeddings, err = c.callEndpointWithBudget(baseURL, req, remaining, class)
-		if err == nil {
-			return embeddings, nil
-		}
-		if !retryable(err) {
-			return nil, err
-		}
-		if attempt == maxAttempts {
-			break
-		}
-		wait := backoff
-		if errors.As(err, &apiErr) && apiErr.retryAfter > 0 {
-			wait = apiErr.retryAfter
-		}
-		if time.Until(deadline) <= wait {
-			break
-		}
-		log.Printf("Embedding attempt %d/%d failed (%v), retrying in %s", attempt, maxAttempts, err, wait)
-		time.Sleep(wait)
-		backoff *= 2
-	}
-	if err == nil {
-		return nil, fmt.Errorf("embedding unavailable: budget of %.0fs exhausted", budget.Seconds())
-	}
-	return nil, fmt.Errorf("embedding unavailable after %.0fs (one-api did not complete; mneme did not cancel early): %w", budget.Seconds(), err)
-}
-
-// callEndpointWithBudget runs one HTTP attempt under the remaining slice of the
-// total budget and the concurrency limiter (so retries cannot stampede a
-// saturated CPU-only fan-out). Ping bypasses this via callEndpointWithClient.
-func (c *EmbeddingClient) callEndpointWithBudget(baseURL string, req EmbeddingRequest, remaining time.Duration, class embedClass) ([][]float32, error) {
-	c.acquire(class)
 	defer c.release(class)
-	return c.callEndpointWithClient(&http.Client{Timeout: remaining}, baseURL, req)
+	return c.callEndpointWithClient(ctx, c.baseURL, req)
 }
 
-func (c *EmbeddingClient) callEndpointWithClient(client *http.Client, baseURL string, req EmbeddingRequest) ([][]float32, error) {
+func (c *EmbeddingClient) callEndpointWithClient(ctx context.Context, baseURL string, req EmbeddingRequest) ([][]float32, error) {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal embedding request: %w", err)
 	}
 
 	url := baseURL + "/v1/embeddings"
-	httpReq, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -439,7 +287,7 @@ func (c *EmbeddingClient) callEndpointWithClient(client *http.Client, baseURL st
 		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
 
-	resp, err := client.Do(httpReq)
+	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("embedding request failed: %w", err)
 	}
@@ -451,7 +299,7 @@ func (c *EmbeddingClient) callEndpointWithClient(client *http.Client, baseURL st
 	}
 
 	if resp.StatusCode >= 400 {
-		return nil, &apiError{status: resp.StatusCode, body: string(body), retryAfter: parseRetryAfter(resp)}
+		return nil, fmt.Errorf("embedding API error %d: %s", resp.StatusCode, string(body))
 	}
 
 	var embeddingResp EmbeddingResponse
@@ -478,36 +326,13 @@ func (c *EmbeddingClient) callEndpointWithClient(client *http.Client, baseURL st
 	return embeddings, nil
 }
 
-// parseRetryAfter reads the Retry-After header (seconds or HTTP date).
-func parseRetryAfter(resp *http.Response) time.Duration {
-	v := strings.TrimSpace(resp.Header.Get("Retry-After"))
-	if v == "" {
-		return 0
-	}
-	if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-		if secs > 120 {
-			secs = 120
-		}
-		return time.Duration(secs) * time.Second
-	}
-	return 0
-}
-
-// Ping tests connectivity to the embedding endpoint. Uses a single attempt
-// with a 15s budget (no retries): GPU answers in ~1s but a CPU-only fan-out
-// needs 5-10s for one text. The engine's 8s probeWithTimeout still bounds
-// dashboard latency (over-budget shows amber "slow", never "down"), so a
-// generous client here turns slow-but-working into "slow", not a hard error.
+// Ping tests connectivity to the embedding endpoint. Health probes are not a
+// recall: they use a short 15s budget so the dashboard does not hang on a
+// dead node. A single attempt, no retry.
 func (c *EmbeddingClient) Ping() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
 	req := EmbeddingRequest{Model: c.model, Input: []string{"test"}}
-	_, err := c.callEndpointWithClient(c.pingClient(), c.baseURL, req)
-	if err != nil && c.backupURL != "" {
-		_, err = c.callEndpointWithClient(c.pingClient(), c.backupURL, req)
-	}
+	_, err := c.callEndpointWithClient(ctx, c.baseURL, req)
 	return err
-}
-
-// pingClient is a short-budget client for health probes only.
-func (c *EmbeddingClient) pingClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Second}
 }

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -37,16 +38,16 @@ func TestEffectiveEmbedBatchSizeByMode(t *testing.T) {
 // With a limit of 1 the limiter serializes: a second acquire must block until
 // the first releases.
 func TestEmbeddingLimiterSerializes(t *testing.T) {
-	c := NewEmbeddingClient("http://127.0.0.1:0", "", "m", "")
+	c := NewEmbeddingClient("http://127.0.0.1:0", "m", "")
 	c.SetConcurrencyProvider(func() int { return 1 })
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	go func() { c.acquire(classBulk); close(entered); <-release; c.release(classBulk) }()
+	go func() { c.acquire(context.Background(), classBulk); close(entered); <-release; c.release(classBulk) }()
 	<-entered
 
 	second := make(chan struct{})
-	go func() { c.acquire(classBulk); close(second); c.release(classBulk) }()
+	go func() { c.acquire(context.Background(), classBulk); close(second); c.release(classBulk) }()
 
 	select {
 	case <-second:
@@ -66,15 +67,15 @@ func TestEmbeddingLimiterSerializes(t *testing.T) {
 // must not delay it. Before the split, a recall could wait minutes behind a
 // batch queue.
 func TestQueryEmbedDoesNotWaitForBulk(t *testing.T) {
-	c := NewEmbeddingClient("http://127.0.0.1:0", "", "m", "")
+	c := NewEmbeddingClient("http://127.0.0.1:0", "m", "")
 	c.SetConcurrencyProvider(func() int { return 1 })
 
 	// Fill the single bulk slot.
-	c.acquire(classBulk)
+	c.acquire(context.Background(), classBulk)
 	defer c.release(classBulk)
 
 	done := make(chan struct{})
-	go func() { c.acquire(classQuery); close(done); c.release(classQuery) }()
+	go func() { c.acquire(context.Background(), classQuery); close(done); c.release(classQuery) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):

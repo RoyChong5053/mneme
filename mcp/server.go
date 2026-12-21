@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,7 +14,10 @@ import (
 )
 
 // ToolHandler is a function that handles a tool call
-type ToolHandler func(args map[string]any) (any, error)
+// ToolHandler is a function that handles a tool call. ctx is the HTTP
+// request context: when the calling frontend gives up and disconnects (its own
+// wait gate fired), the handler's in-flight work is cancelled with it.
+type ToolHandler func(ctx context.Context, args map[string]any) (any, error)
 
 // Server is the MCP Streamable HTTP server
 type Server struct {
@@ -74,7 +78,7 @@ func (s *Server) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	case MethodToolsList:
 		s.handleToolsList(w, req)
 	case MethodToolsCall:
-		s.handleToolsCall(w, req)
+		s.handleToolsCall(w, r.Context(), req)
 	default:
 		s.sendError(w, req.ID, ErrMethodNotFound, fmt.Sprintf("Method not found: %s", req.Method))
 	}
@@ -107,7 +111,7 @@ func (s *Server) handleToolsList(w http.ResponseWriter, req Request) {
 	s.sendResponse(w, req.ID, result)
 }
 
-func (s *Server) handleToolsCall(w http.ResponseWriter, req Request) {
+func (s *Server) handleToolsCall(w http.ResponseWriter, ctx context.Context, req Request) {
 	var params ToolCallRequest
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		s.sendError(w, req.ID, ErrInvalidParams, "Invalid tool call params")
@@ -124,7 +128,7 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, req Request) {
 	}
 
 	startedAt := time.Now()
-	result, err := handler(params.Arguments)
+	result, err := handler(ctx, params.Arguments)
 	elapsed := time.Since(startedAt)
 	if err != nil {
 		log.Printf("Tool %s error after %s: %v | args: %s", params.Name, elapsed, err, summarizeArgs(params.Arguments))

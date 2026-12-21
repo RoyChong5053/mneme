@@ -22,8 +22,8 @@ func newVaultEngine(t *testing.T) *Engine {
 	e := &Engine{
 		stores:         map[string]VectorStore{BackendVectra: newFakeStore(true)},
 		defaultBackend: BackendVectra,
-		embedding:      NewEmbeddingClient("http://127.0.0.1:0", "", "embedding", ""),
-		rerank:         NewRerankClient("http://127.0.0.1:0", "", "rerank", "", 0, 0),
+		embedding:      NewEmbeddingClient("http://127.0.0.1:0", "embedding", ""),
+		rerank:         NewRerankClient("http://127.0.0.1:0", "rerank", "", 0, 0),
 		config: &EngineConfig{
 			EmbedProvider: "one-api", EmbedModel: "embedding",
 			VectorDim: 1024, VectorDistance: "Cosine",

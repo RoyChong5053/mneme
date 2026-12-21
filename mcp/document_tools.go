@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -86,7 +87,7 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"query"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		opts := engine.DocSearchOptions{
 			Query:         getStringArg(args, "query", ""),
 			Mode:          getStringArg(args, "mode", "literal"),
@@ -136,7 +137,7 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"path"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		path := strings.TrimSpace(getStringArg(args, "path", ""))
 		if path == "" {
 			return nil, fmt.Errorf("path is required")
@@ -228,7 +229,7 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 				},
 			},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		channel := strings.TrimSpace(getStringArg(args, "channel", ""))
 		limit := getIntArg(args, "limit", 50)
 		if limit <= 0 {
@@ -285,7 +286,7 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"path"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		path := strings.TrimSpace(getStringArg(args, "path", ""))
 		if path == "" {
 			return nil, fmt.Errorf("path is required")

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -139,7 +140,7 @@ func TestReadDocumentCapsOutputAndResumes(t *testing.T) {
 	call := func(args map[string]any) string {
 		t.Helper()
 		args["path"] = file.Rel
-		out, err := handler(args)
+		out, err := handler(context.Background(), args)
 		if err != nil {
 			t.Fatalf("read_document: %v", err)
 		}

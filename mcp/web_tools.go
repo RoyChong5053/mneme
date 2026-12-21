@@ -93,7 +93,7 @@ func (s *WebService) Register(server *Server) {
 }
 
 // handleWebSearch is the web_search tool handler.
-func (s *WebService) handleWebSearch(args map[string]any) (any, error) {
+func (s *WebService) handleWebSearch(ctx context.Context, args map[string]any) (any, error) {
 	if err := rejectUnknownArgs(args, "query"); err != nil {
 		return nil, err
 	}

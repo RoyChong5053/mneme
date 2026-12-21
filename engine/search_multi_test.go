@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,11 +13,12 @@ import (
 	"github.com/RoyChong5053/mneme/settings"
 )
 
-// colStore fails Search only for the collections named in fail; everything
-// else behaves like the underlying fake store.
+// colStore fails Search (or KeywordSearch) only for the collections named in
+// fail / kwFail; everything else behaves like the underlying fake store.
 type colStore struct {
 	*fakeStore
-	fail map[string]error
+	fail   map[string]error
+	kwFail map[string]error
 }
 
 func (s *colStore) Search(collection string, vector []float32, limit int, threshold float64, filter map[string]any) ([]StoreSearchResult, error) {
@@ -26,51 +28,72 @@ func (s *colStore) Search(collection string, vector []float32, limit int, thresh
 	return s.fakeStore.Search(collection, vector, limit, threshold, filter)
 }
 
+func (s *colStore) KeywordSearch(collection string, query string, limit int, filter map[string]any) ([]StoreSearchResult, error) {
+	if err, ok := s.kwFail[collection]; ok {
+		return nil, err
+	}
+	return s.fakeStore.KeywordSearch(collection, query, limit, filter)
+}
+
 func newMultiTestEngine(t *testing.T, fail map[string]error) *Engine {
 	t.Helper()
 	fs := newFakeStore(true, "good", "bad", "worse")
 	fs.results = []StoreSearchResult{{ID: 1, Score: 0.9, Payload: map[string]any{"text": "hit"}}}
 	e := newTestEngine(t, settings.Settings{ActiveBackend: BackendVectra}, &colStore{fakeStore: fs, fail: fail}, newFakeStore(true))
 	srv := fakeEmbeddingServer(t)
-	e.embedding = NewEmbeddingClient(srv.URL, "", "embedding", "")
+	e.embedding = NewEmbeddingClient(srv.URL, "embedding", "")
 	return e
 }
 
-// One broken library must not silence the others in a multi-collection call:
-// the failure is skipped and reported in the log, healthy collections still
-// answer.
-func TestSearchMultiSkipsFailingCollection(t *testing.T) {
-	e := newMultiTestEngine(t, map[string]error{"bad": errors.New("connection reset by peer")})
-
-	res, err := e.SearchMulti("q", []string{"good", "bad"}, 5, false, 0, nil)
+func TestSearchMultiHealthyCollection(t *testing.T) {
+	e := newMultiTestEngine(t, nil)
+	res, err := e.SearchMulti(context.Background(), "q", []string{"good"}, 5, false, 0, nil)
 	if err != nil {
-		t.Fatalf("a failing collection must not abort the batch: %v", err)
+		t.Fatalf("healthy search failed: %v", err)
 	}
 	if len(res) != 1 || res[0].Text != "hit" {
 		t.Fatalf("expected the healthy result, got %+v", res)
 	}
 }
 
-// When every requested collection fails, the batch reports loudly instead of
-// returning a silently empty list.
-func TestSearchMultiAllFailedIsLoudError(t *testing.T) {
-	e := newMultiTestEngine(t, map[string]error{
-		"bad":   errors.New("connection reset"),
-		"worse": errors.New("timeout"),
-	})
+// One failing library aborts the whole search with an error naming it. The
+// old behaviour skipped it and returned partial results as if the recall had
+// succeeded, which is exactly the silent degradation that made recall
+// unreliable.
+func TestSearchMultiFailingCollectionIsError(t *testing.T) {
+	e := newMultiTestEngine(t, map[string]error{"bad": errors.New("connection reset by peer")})
 
-	_, err := e.SearchMulti("q", []string{"bad", "worse"}, 5, false, 0, nil)
+	_, err := e.SearchMulti(context.Background(), "q", []string{"good", "bad"}, 5, false, 0, nil)
 	if err == nil {
-		t.Fatal("expected an error when every requested collection fails")
+		t.Fatal("a failing collection must abort the search, not be skipped")
 	}
-	if !strings.Contains(err.Error(), "all 2 requested collections failed") {
-		t.Fatalf("error should report the whole batch, got: %v", err)
+	if !strings.Contains(err.Error(), "bad") || !strings.Contains(err.Error(), "connection reset by peer") {
+		t.Fatalf("error should name the failing collection and cause, got: %v", err)
 	}
 }
 
-// A collection whose stored dimension differs from the query vector is skipped
-// with a dim-mismatch reason instead of scoring garbage or erroring the batch.
-func TestSearchMultiSkipsDimMismatch(t *testing.T) {
+// A keyword-search (BM25) failure is an error too — never a silent fall back
+// to vector-only results.
+func TestSearchMultiKeywordSearchFailureIsError(t *testing.T) {
+	fs := newFakeStore(true, "good")
+	fs.results = []StoreSearchResult{{ID: 1, Score: 0.9, Payload: map[string]any{"text": "hit"}}}
+	cs := &colStore{fakeStore: fs, kwFail: map[string]error{"good": errors.New("bm25 index unreadable")}}
+	e := newTestEngine(t, settings.Settings{ActiveBackend: BackendVectra, BM25Enabled: true}, cs, newFakeStore(true))
+	srv := fakeEmbeddingServer(t)
+	e.embedding = NewEmbeddingClient(srv.URL, "embedding", "")
+
+	_, err := e.SearchMulti(context.Background(), "q", []string{"good"}, 5, false, 0, nil)
+	if err == nil {
+		t.Fatal("a BM25 failure must surface as an error, not degrade to vector-only")
+	}
+	if !strings.Contains(err.Error(), "keyword search failed") || !strings.Contains(err.Error(), "bm25 index unreadable") {
+		t.Fatalf("error should report the keyword-search failure, got: %v", err)
+	}
+}
+
+// A collection whose stored dimension differs from the query vector is an
+// error naming the mismatch — never scored as garbage or silently skipped.
+func TestSearchMultiDimMismatchIsError(t *testing.T) {
 	e := newMultiTestEngine(t, nil)
 	if err := e.registry.Update("dimcol", func(en *registry.Entry) {
 		en.Backend = BackendVectra
@@ -79,22 +102,14 @@ func TestSearchMultiSkipsDimMismatch(t *testing.T) {
 		t.Fatalf("registry update: %v", err)
 	}
 
-	res, err := e.SearchMulti("q", []string{"dimcol", "good"}, 5, false, 0, nil)
-	if err != nil {
-		t.Fatalf("dim mismatch must not abort the batch: %v", err)
-	}
-	if len(res) != 1 || res[0].Text != "hit" {
-		t.Fatalf("expected the healthy result, got %+v", res)
-	}
-
-	_, err = e.SearchMulti("q", []string{"dimcol"}, 5, false, 0, nil)
+	_, err := e.SearchMulti(context.Background(), "q", []string{"dimcol", "good"}, 5, false, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), "dim mismatch") {
-		t.Fatalf("all-failed error should carry the dim-mismatch reason, got: %v", err)
+		t.Fatalf("dim mismatch must abort the search with a dim-mismatch error, got: %v", err)
 	}
 }
 
-// Disabled collections are skipped like any other non-searchable target.
-func TestSearchMultiSkipsDisabledCollection(t *testing.T) {
+// An explicitly requested disabled collection is an error, not a silent skip.
+func TestSearchMultiDisabledCollectionIsError(t *testing.T) {
 	e := newMultiTestEngine(t, nil)
 	if err := e.registry.Update("offcol", func(en *registry.Entry) {
 		en.Backend = BackendVectra
@@ -103,17 +118,9 @@ func TestSearchMultiSkipsDisabledCollection(t *testing.T) {
 		t.Fatalf("registry update: %v", err)
 	}
 
-	res, err := e.SearchMulti("q", []string{"offcol", "good"}, 5, false, 0, nil)
-	if err != nil {
-		t.Fatalf("disabled collection must not abort the batch: %v", err)
-	}
-	if len(res) != 1 {
-		t.Fatalf("expected the healthy result, got %+v", res)
-	}
-
-	_, err = e.SearchMulti("q", []string{"offcol"}, 5, false, 0, nil)
+	_, err := e.SearchMulti(context.Background(), "q", []string{"offcol", "good"}, 5, false, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("all-failed error should carry the disabled reason, got: %v", err)
+		t.Fatalf("disabled collection must abort the search with a disabled error, got: %v", err)
 	}
 }
 
@@ -131,10 +138,10 @@ func TestSearchRerankFailureIsError(t *testing.T) {
 		{ID: 1, Score: 0.9, Payload: map[string]any{"text": "one"}},
 		{ID: 2, Score: 0.8, Payload: map[string]any{"text": "two"}},
 	}
-	e.rerank = NewRerankClient(failSrv.URL, "", "rerank", "", 4000, 8000)
+	e.rerank = NewRerankClient(failSrv.URL, "rerank", "", 4000, 8000)
 	e.settings.Update(settings.Patch{RerankEnabled: boolPtr(true)})
 
-	_, err := e.SearchDefault("q", "good", 5, nil, nil)
+	_, err := e.SearchDefault(context.Background(), "q", "good", 5, nil, nil)
 	if err == nil {
 		t.Fatal("expected the rerank failure to surface as an error")
 	}
@@ -145,21 +152,29 @@ func TestSearchRerankFailureIsError(t *testing.T) {
 
 func boolPtr(b bool) *bool { return &b }
 
-// The overall search budget exists only at stage boundaries: an expired
-// deadline blocks the next stage, a zero one never does.
-func TestCheckSearchBudget(t *testing.T) {
-	if err := checkSearchBudget(time.Time{}); err != nil {
-		t.Fatalf("zero deadline means no budget: %v", err)
-	}
-	if err := checkSearchBudget(time.Now().Add(time.Minute)); err != nil {
-		t.Fatalf("fresh deadline must pass: %v", err)
-	}
-	if err := checkSearchBudget(time.Now().Add(-time.Second)); err == nil {
-		t.Fatal("expired deadline must error")
-	}
+// mneme imposes no timeout of its own, but the caller's context is the wait
+// gate: a cancelled/timed-out context must abort an in-flight embed instead of
+// letting the search run to completion in the background.
+func TestSearchHonoursCallerContext(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(slow.Close)
 
-	e := &Engine{config: &EngineConfig{}}
-	if d := time.Until(e.searchDeadline()); d < 160*time.Second || d > 171*time.Second {
-		t.Fatalf("default search budget should be ~170s, got %v", d)
+	e := newMultiTestEngine(t, nil)
+	e.embedding = NewEmbeddingClient(slow.URL, "embedding", "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := e.SearchMulti(ctx, "q", []string{"good"}, 5, false, 0, nil)
+	if err == nil {
+		t.Fatal("expected the caller's cancelled context to fail the search")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("search did not stop when the caller's context fired (took %v)", elapsed)
 	}
 }

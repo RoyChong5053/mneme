@@ -104,9 +104,14 @@ type AdminConfig struct {
 	SessionDays    int    `yaml:"session_days"`
 }
 
+// OneAPIConfig points mneme at one-api. There are deliberately no client-side
+// timeout/retry/backup settings here: mneme sends one embed/rerank request to
+// one-api and waits for its answer. one-api (with modeldeck behind it) owns
+// channel selection, per-attempt timeouts, retry and failover; the calling
+// frontend owns the hard wait gate. The caller's cancellation is the only
+// thing that stops an in-flight embed/rerank.
 type OneAPIConfig struct {
 	BaseURL     string `yaml:"base_url"`
-	BackupURL   string `yaml:"backup_url"`
 	EmbedModel  string `yaml:"embed_model"`
 	RerankModel string `yaml:"rerank_model"`
 	APIKey      string `yaml:"api_key"`
@@ -118,28 +123,10 @@ type OneAPIConfig struct {
 	// switch is caught by the consistency gate instead of silently mixing.
 	VectorDim      int    `yaml:"vector_dim"`
 	VectorDistance string `yaml:"vector_distance"`
-	// EmbedTimeoutSeconds / RerankTimeoutSeconds bound one call to one-api's
-	// embed/rerank endpoint. They must stay comfortably above one-api's own
-	// channel-failover window (RELAY_TIMEOUT x retries): if mneme cancels
-	// mid-flight, one-api treats it as a client abort, stops failing over and
-	// never penalizes the bad channel. 0 = default 180.
-	//
-	// EmbedTimeoutSeconds is the INTERACTIVE budget: a recall has a user
-	// waiting, so it stays short. BulkEmbedTimeoutSeconds is the background
-	// budget for index jobs and web ingests, where nobody waits and a slow
-	// channel should be survived rather than abort a whole document.
-	EmbedTimeoutSeconds     int `yaml:"embed_timeout_seconds"`
-	BulkEmbedTimeoutSeconds int `yaml:"bulk_embed_timeout_seconds"`
-	RerankTimeoutSeconds    int `yaml:"rerank_timeout_seconds"`
 	// BulkConcurrency is how many BACKGROUND embedding requests may be in
 	// flight at once. The interactive query path has its own slot, so
 	// one-api sees at most this + 1 concurrent requests. 0 = default 2.
 	BulkConcurrency int `yaml:"bulk_concurrency"`
-	// SearchBudgetSeconds bounds one whole search (embed + stores + rerank)
-	// so the server answers before the caller's outer fail-safe (TavernLab
-	// mcp_timeout 180s). Checked only at stage boundaries; an in-flight HTTP
-	// call is never cancelled. 0 = default 170.
-	SearchBudgetSeconds int `yaml:"search_budget_seconds"`
 }
 
 type ChunkingConfig struct {
@@ -286,18 +273,13 @@ func DefaultConfig() *Config {
 			VectraDir: "Vectra",
 		},
 		OneAPI: OneAPIConfig{
-			BaseURL:                 "http://192.168.100.20:3000",
-			BackupURL:               "http://192.168.10.2:3000",
-			EmbedModel:              "embedding",
-			RerankModel:             "reranker",
-			ProviderName:            "one-api",
-			VectorDim:               1024,
-			VectorDistance:          "Cosine",
-			EmbedTimeoutSeconds:     180,
-			BulkEmbedTimeoutSeconds: 180,
-			RerankTimeoutSeconds:    180,
-			SearchBudgetSeconds:     170,
-			BulkConcurrency:         2,
+			BaseURL:        "http://192.168.100.20:3000",
+			EmbedModel:     "embedding",
+			RerankModel:    "reranker",
+			ProviderName:   "one-api",
+			VectorDim:      1024,
+			VectorDistance: "Cosine",
+			BulkConcurrency: 2,
 		},
 		Chunking: ChunkingConfig{
 			ChunkSize:      500,

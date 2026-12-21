@@ -535,7 +535,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	}
 	// SearchDebug also reports candidates the threshold killed,
 	// so recall tuning is evidence-based instead of guesswork.
-	res, err := h.eng.SearchDebug(body.Query, r.PathValue("name"), body.TopK, useRerank, threshold, nil)
+	res, err := h.eng.SearchDebug(r.Context(), body.Query, r.PathValue("name"), body.TopK, useRerank, threshold, nil)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return

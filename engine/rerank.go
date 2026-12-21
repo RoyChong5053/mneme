@@ -2,71 +2,45 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// RerankClient calls one-api's rerank endpoint
+// RerankClient calls one-api's rerank endpoint.
+//
+// Like the embedding client it is a thin, single-shot client: one POST per
+// call, no client-side timeout, no retry, no backup endpoint. one-api owns
+// scheduling, retries and failover across rerank channels; the frontend owns
+// the wait gate. A rerank error is returned to the caller verbatim and must
+// never be papered over with vector order.
 type RerankClient struct {
 	baseURL       string
-	backupURL     string
 	model         string
 	apiKey        string
 	queryMaxChars int
 	docMaxChars   int
 	// limits, when set, supplies runtime truncation limits (query, doc) so
 	// WebUI edits take effect without a restart. It overrides the static values.
-	limits     func() (int, int)
-	httpClient *http.Client
-
-	// timeout is the TOTAL budget for one logical rerank across retries. Like
-	// the embedding client it stays above one-api's failover window so mneme
-	// never cancels mid-failover.
-	timeout time.Duration
+	limits func() (int, int)
 }
 
-// NewRerankClient creates a new rerank client. The default budget is
-// defaultOneAPITimeout (180s): rerank is fail-open, so a slow/dead reranker
-// costs ranking quality (or a bounded wait), never correctness. Channel
-// fallback is one-api's job.
-func NewRerankClient(baseURL, backupURL, model, apiKey string, queryMaxChars, docMaxChars int) *RerankClient {
+// NewRerankClient creates a new rerank client.
+func NewRerankClient(baseURL, model, apiKey string, queryMaxChars, docMaxChars int) *RerankClient {
 	return &RerankClient{
 		baseURL:       baseURL,
-		backupURL:     backupURL,
 		model:         model,
 		apiKey:        apiKey,
 		queryMaxChars: queryMaxChars,
 		docMaxChars:   docMaxChars,
-		httpClient: &http.Client{
-			Timeout: defaultOneAPITimeout,
-		},
-		timeout: defaultOneAPITimeout,
 	}
-}
-
-// SetTimeout sets the total per-call budget. 0 keeps the default.
-func (c *RerankClient) SetTimeout(d time.Duration) {
-	if d <= 0 {
-		return
-	}
-	if d > 15*time.Minute {
-		d = 15 * time.Minute
-	}
-	c.timeout = d
-	c.httpClient.Timeout = d
-}
-
-func (c *RerankClient) budget() time.Duration {
-	if c.timeout <= 0 {
-		return defaultOneAPITimeout
-	}
-	return c.timeout
 }
 
 // SetLimitsProvider wires a callback for runtime truncation limits.
@@ -110,11 +84,9 @@ const (
 	ScoreModeLogit                       // unbounded, needs sigmoid
 )
 
-// Rerank reranks documents against a query. Failure is fail-open at the call
-// site (the search keeps vector order), so this only reports the error. The
-// client never cancels one-api mid-failover; one-api owns channel selection and
-// penalizes bad channels only when it — not mneme — returns the error.
-func (c *RerankClient) Rerank(query string, documents []string, topN int) ([]RerankResult, error) {
+// Rerank reranks documents against a query. One POST to one-api; the error is
+// returned to the caller (never swallowed, never replaced by vector order).
+func (c *RerankClient) Rerank(ctx context.Context, query string, documents []string, topN int) ([]RerankResult, error) {
 	if len(documents) == 0 {
 		return nil, nil
 	}
@@ -133,74 +105,17 @@ func (c *RerankClient) Rerank(query string, documents []string, topN int) ([]Rer
 		Documents: boundedDocs,
 		TopN:      topN,
 	}
-
-	results, err := c.callWithRetry(c.baseURL, req)
-	if err != nil && c.backupURL != "" {
-		results, err = c.callWithRetry(c.backupURL, req)
-	}
-	return results, err
+	return c.callEndpoint(ctx, req)
 }
 
-// callWithRetry runs one logical rerank within a single total budget, retrying
-// only on a genuine one-api error (5xx/429/transport) and only while time
-// remains. A client timeout is not retried (the budget is already spent).
-func (c *RerankClient) callWithRetry(baseURL string, req RerankRequest) ([]RerankResult, error) {
-	budget := c.budget()
-	deadline := time.Now().Add(budget)
-	backoff := time.Second
-	const maxAttempts = 2
-	var err error
-	var results []RerankResult
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			break
-		}
-		results, err = c.callEndpointWithClient(&http.Client{Timeout: remaining}, baseURL, req)
-		if err == nil {
-			return results, nil
-		}
-		if !rerankRetryable(err) || attempt == maxAttempts {
-			return results, err
-		}
-		if time.Until(deadline) <= backoff {
-			break
-		}
-		time.Sleep(backoff)
-	}
-	if err == nil {
-		err = fmt.Errorf("rerank unavailable: budget of %.0fs exhausted", budget.Seconds())
-	}
-	return results, err
-}
-
-// rerankRetryable reports whether a rerank error deserves another attempt:
-// one-api server errors and transport failures yes, an exhausted client
-// timeout no (there is no budget left to retry into).
-func rerankRetryable(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	if strings.Contains(msg, "Client.Timeout exceeded") || strings.Contains(msg, "context deadline exceeded") {
-		return false
-	}
-	for _, code := range []string{" 429", " 500", " 502", " 503", " 504", "request failed"} {
-		if strings.Contains(msg, code) {
-			return true
-		}
-	}
-	return false
-}
-
-func (c *RerankClient) callEndpointWithClient(client *http.Client, baseURL string, req RerankRequest) ([]RerankResult, error) {
+func (c *RerankClient) callEndpoint(ctx context.Context, req RerankRequest) ([]RerankResult, error) {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal rerank request: %w", err)
 	}
 
-	url := baseURL + "/v1/rerank"
-	httpReq, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+	url := c.baseURL + "/v1/rerank"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -210,7 +125,7 @@ func (c *RerankClient) callEndpointWithClient(client *http.Client, baseURL strin
 		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
 
-	resp, err := client.Do(httpReq)
+	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("rerank request failed: %w", err)
 	}
@@ -244,7 +159,7 @@ func (c *RerankClient) callEndpointWithClient(client *http.Client, baseURL strin
 	return rerankResp.Results, nil
 }
 
-// ScoreModeName reports the configured model scale for observability:
+// ScoreModeName is the configured model scale for observability:
 // qwen3/probability models emit [0,1] directly; jina/bge/logit models emit
 // unbounded logits converted via sigmoid. Distilled from ST Vector-Storage.
 func (c *RerankClient) ScoreModeName() string {
@@ -304,32 +219,21 @@ func truncateRunes(s string, max int) string {
 
 // sortResults sorts results by score descending
 func sortResults(results []RerankResult) {
-	for i := 0; i < len(results); i++ {
-		for j := i + 1; j < len(results); j++ {
-			if results[j].Score > results[i].Score {
-				results[i], results[j] = results[j], results[i]
-			}
-		}
-	}
+	sort.SliceStable(results, func(i, j int) bool {
+		return results[i].Score > results[j].Score
+	})
 }
 
-// Ping tests connectivity to the rerank endpoint with a short 8s budget and
-// no retry, so health checks stay fast and never hold a probe hostage.
+// Ping tests connectivity to the rerank endpoint. A health probe, not a
+// recall: short 8s budget, single attempt, no retry.
 func (c *RerankClient) Ping() error {
-	probe := &http.Client{Timeout: 8 * time.Second}
-	_, err := c.callEndpointWithClient(probe, c.baseURL, RerankRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	_, err := c.callEndpoint(ctx, RerankRequest{
 		Model:     c.model,
 		Query:     "test",
 		Documents: []string{"test document"},
 		TopN:      1,
 	})
-	if err != nil && c.backupURL != "" {
-		_, err = c.callEndpointWithClient(probe, c.backupURL, RerankRequest{
-			Model:     c.model,
-			Query:     "test",
-			Documents: []string{"test document"},
-			TopN:      1,
-		})
-	}
 	return err
 }

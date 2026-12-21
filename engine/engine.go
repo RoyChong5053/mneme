@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -63,32 +64,17 @@ type EngineConfig struct {
 	Backend         string
 	DocsDir         string
 	MemoryDir       string
-	OneAPIBaseURL   string
-	OneAPIBackupURL string
-	EmbedModel      string
-	EmbedProvider   string
-	VectorDim       int
-	VectorDistance  string
-	RerankModel     string
-	APIKey          string
-	// EmbedTimeout/RerankTimeout are the total per-call budgets for one-api.
-	// They must exceed one-api's own channel-failover window; mneme never
-	// cancels mid-failover. 0 = defaultOneAPITimeout (180s).
-	//
-	// EmbedTimeout is the interactive budget (a recall has a user waiting).
-	// BulkEmbedTimeout is the background budget (index jobs, web ingests),
-	// where nobody waits and a slow channel should be survived.
-	EmbedTimeout     time.Duration
-	BulkEmbedTimeout time.Duration
-	RerankTimeout    time.Duration
+	OneAPIBaseURL  string
+	EmbedModel     string
+	EmbedProvider  string
+	VectorDim      int
+	VectorDistance string
+	RerankModel    string
+	APIKey         string
 	// BulkConcurrency is how many background embedding requests may be in
 	// flight at once. The interactive path has its own slot. 0 = default 2.
 	BulkConcurrency int
-	// SearchBudget bounds one whole search (embed + stores + rerank) so the
-	// server answers before the caller's outer fail-safe. Checked only at
-	// stage boundaries. 0 = 170s.
-	SearchBudget   time.Duration
-	ChunkSize      int
+	ChunkSize       int
 	OverlapPercent int
 	ChunkStrategy  string
 	RerankEnabled  bool
@@ -170,11 +156,8 @@ func NewEngine(config *EngineConfig, st *settings.Store) (*Engine, error) {
 	if config.VectorDistance == "" {
 		config.VectorDistance = "Cosine"
 	}
-	embedding := NewEmbeddingClient(config.OneAPIBaseURL, config.OneAPIBackupURL, config.EmbedModel, config.APIKey)
-	rerank := NewRerankClient(config.OneAPIBaseURL, config.OneAPIBackupURL, config.RerankModel, config.APIKey, config.QueryMaxChars, config.DocMaxChars)
-	embedding.SetTimeout(config.EmbedTimeout)
-	embedding.SetBulkTimeout(config.BulkEmbedTimeout)
-	rerank.SetTimeout(config.RerankTimeout)
+	embedding := NewEmbeddingClient(config.OneAPIBaseURL, config.EmbedModel, config.APIKey)
+	rerank := NewRerankClient(config.OneAPIBaseURL, config.RerankModel, config.APIKey, config.QueryMaxChars, config.DocMaxChars)
 
 	vectraDir := config.VectraDir
 	if vectraDir == "" {
@@ -458,8 +441,8 @@ func (e *Engine) Registry() *registry.Registry {
 }
 
 // Search performs a semantic search with optional reranking (single collection).
-func (e *Engine) Search(query string, collectionID string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
-	return e.SearchMulti(query, []string{collectionID}, topK, useRerank, threshold, filter)
+func (e *Engine) Search(ctx context.Context, query string, collectionID string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
+	return e.SearchMulti(ctx, query, []string{collectionID}, topK, useRerank, threshold, filter)
 }
 
 // scopeTarget is one (backend, collection) search/write target.
@@ -476,7 +459,7 @@ type scopeTarget struct {
 //   - explicit collection_id: searched directly, otherwise a loud error.
 //   - omitted: the configured default collection; with no default configured
 //     it searches all enabled collections.
-func (e *Engine) SearchDefault(query, collectionID string, topK int, threshold *float64, filter map[string]any) ([]SearchResult, error) {
+func (e *Engine) SearchDefault(ctx context.Context, query, collectionID string, topK int, threshold *float64, filter map[string]any) ([]SearchResult, error) {
 	st := e.settings.Get()
 
 	if topK <= 0 {
@@ -491,21 +474,17 @@ func (e *Engine) SearchDefault(query, collectionID string, topK int, threshold *
 	}
 
 	if scope := strings.TrimSpace(collectionID); scope != "" {
-		return e.searchResolved(query, scope, topK, st.RerankEnabled, thr, filter, e.searchDeadline())
+		return e.searchResolved(ctx, query, scope, topK, st.RerankEnabled, thr, filter)
 	}
 
 	targets := e.defaultSearchTargets()
 	if len(targets) == 0 {
 		// No defaults anywhere: search all enabled collections.
-		return e.SearchMulti(query, nil, topK, st.RerankEnabled, thr, filter)
+		return e.SearchMulti(ctx, query, nil, topK, st.RerankEnabled, thr, filter)
 	}
 
-	deadline := e.searchDeadline()
 	t := targets[0]
-	if err := checkSearchBudget(deadline); err != nil {
-		return nil, err
-	}
-	return e.searchCollection(t.backend, t.collection, query, topK, st.RerankEnabled, thr, filter, deadline)
+	return e.searchCollection(ctx, t.backend, t.collection, query, topK, st.RerankEnabled, thr, filter)
 }
 
 // defaultCollection returns the configured default collection.
@@ -528,35 +507,13 @@ func (e *Engine) defaultSearchTargets() []scopeTarget {
 	return nil
 }
 
-// searchDeadline returns the wall-clock bound for one whole search (embed +
-// stores + rerank). The per-stage budgets alone can exceed the caller's outer
-// fail-safe across retry attempts (each attempt re-embeds), so this
-// makes the server answer first. Checked only at stage boundaries: an
-// in-flight HTTP call is never cancelled, so one-api still finishes its own
-// channel failover work.
-func (e *Engine) searchDeadline() time.Time {
-	d := e.config.SearchBudget
-	if d <= 0 {
-		d = 170 * time.Second
-	}
-	return time.Now().Add(d)
-}
-
-// checkSearchBudget errors once the overall search budget has passed.
-func checkSearchBudget(deadline time.Time) error {
-	if !deadline.IsZero() && time.Now().After(deadline) {
-		return fmt.Errorf("search overall budget exceeded (the one-api pipeline did not finish in time; check channel health)")
-	}
-	return nil
-}
-
 // searchResolved searches one explicitly named collection.
 // A not-found is reported with a case-insensitive "did you mean" hint.
-func (e *Engine) searchResolved(query, scope string, topK int, useRerank bool, thr float64, filter map[string]any, deadline time.Time) ([]SearchResult, error) {
+func (e *Engine) searchResolved(ctx context.Context, query, scope string, topK int, useRerank bool, thr float64, filter map[string]any) ([]SearchResult, error) {
 	if en := e.registry.Get(scope); en != nil && !en.Enabled {
 		return nil, fmt.Errorf("collection '%s' is disabled", scope)
 	}
-	res, err := e.searchCollection(BackendVectra, scope, query, topK, useRerank, thr, filter, deadline)
+	res, err := e.searchCollection(ctx, BackendVectra, scope, query, topK, useRerank, thr, filter)
 	if err == nil {
 		return res, nil
 	}
@@ -693,8 +650,7 @@ func (e *Engine) currentEmbedder() *EmbeddingClient {
 	if key == "" {
 		key = e.config.APIKey
 	}
-	c := NewEmbeddingClient(prov.BaseURL, prov.BackupURL, prov.Model, key)
-	c.SetTimeout(e.config.EmbedTimeout)
+	c := NewEmbeddingClient(prov.BaseURL, prov.Model, key)
 	e.embedCache[prov.ID] = c
 	return c
 }
@@ -704,13 +660,13 @@ func (e *Engine) currentEmbedder() *EmbeddingClient {
 // untruncated (the rerank-side bound only runs after embedding, too late to
 // help). Callers that already called boundQuery use embedBounded to avoid
 // logging the truncation twice.
-func (e *Engine) embedQuery(query string) ([]float32, error) {
-	return e.embedBounded(e.boundQuery(query))
+func (e *Engine) embedQuery(ctx context.Context, query string) ([]float32, error) {
+	return e.embedBounded(ctx, e.boundQuery(query))
 }
 
 // embedBounded embeds a query that is already within query_max_chars.
-func (e *Engine) embedBounded(bounded string) ([]float32, error) {
-	embeddings, err := e.currentEmbedder().CreateEmbeddings([]string{bounded})
+func (e *Engine) embedBounded(ctx context.Context, bounded string) ([]float32, error) {
+	embeddings, err := e.currentEmbedder().CreateEmbeddings(ctx, []string{bounded})
 	if err != nil {
 		return nil, fmt.Errorf("failed to embed query: %w", err)
 	}
@@ -722,34 +678,40 @@ func (e *Engine) embedBounded(bounded string) ([]float32, error) {
 }
 
 // keywordSearcher is implemented by backends that can run BM25 (vectra +
-// qdrant via in-memory scan). Stores that do not implement it silently skip
-// the BM25 leg — keyword recall is an enhancement, not a requirement.
+// qdrant via in-memory scan). Stores that do not implement it have no keyword
+// leg at all; that is a capability difference, not an error. A store that
+// DOES implement it and fails is an error and must be surfaced.
 type keywordSearcher interface {
 	KeywordSearch(collection string, query string, limit int, filter map[string]any) ([]StoreSearchResult, error)
 }
 
 // fuseWithBM25 merges a vector result list with a BM25 leg from the same
-// (backend, collection) via RRF. Disabled or unsupported backends return the
-// vector list unchanged.
+// (backend, collection) via RRF. BM25 being disabled or the backend lacking
+// keyword search returns the vector list unchanged; a keyword-search FAILURE
+// is returned as an error — silently dropping the keyword half would make
+// recall depend on which leg happened to fail.
 //
 // The filter is passed to the keyword leg as well: without it a filtered
 // search would have the BM25 half pull unfiltered hits straight back in.
-func (e *Engine) fuseWithBM25(backend, name, query string, vectorList []SearchResult, recallCount int, filter map[string]any) []SearchResult {
+func (e *Engine) fuseWithBM25(backend, name, query string, vectorList []SearchResult, recallCount int, filter map[string]any) ([]SearchResult, error) {
 	st := e.settings.Get()
 	if !st.BM25Enabled {
-		return vectorList
+		return vectorList, nil
 	}
 	store, ok := e.stores[backend]
 	if !ok {
-		return vectorList
+		return vectorList, nil
 	}
 	ks, ok := store.(keywordSearcher)
 	if !ok {
-		return vectorList
+		return vectorList, nil
 	}
 	kw, err := ks.KeywordSearch(name, query, recallCount, filter)
-	if err != nil || len(kw) == 0 {
-		return vectorList
+	if err != nil {
+		return nil, fmt.Errorf("keyword search failed for '%s': %w", name, err)
+	}
+	if len(kw) == 0 {
+		return vectorList, nil
 	}
 	bm25List := make([]SearchResult, 0, len(kw))
 	for _, r := range kw {
@@ -757,19 +719,17 @@ func (e *Engine) fuseWithBM25(backend, name, query string, vectorList []SearchRe
 		sr.Backend = backend
 		bm25List = append(bm25List, sr)
 	}
-	return rrfFuse([][]SearchResult{vectorList, bm25List}, recallCount)
+	return rrfFuse([][]SearchResult{vectorList, bm25List}, recallCount), nil
 }
 
 // searchCollection embeds the query once and searches one (backend, collection),
-// optionally reranking and trimming to topK. deadline is the whole-search
-// wall-clock bound; it is checked only before stages start.
-func (e *Engine) searchCollection(backend, name, query string, topK int, useRerank bool, threshold float64, filter map[string]any, deadline time.Time) ([]SearchResult, error) {
+// optionally reranking and trimming to topK. ctx is the caller's wait gate:
+// there is no internal timeout here — when the frontend closes the request,
+// the in-flight embed/rerank calls are cancelled with it.
+func (e *Engine) searchCollection(ctx context.Context, backend, name, query string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
 	st := e.settings.Get()
 	rerankOn := useRerank && st.RerankEnabled
-	if err := checkSearchBudget(deadline); err != nil {
-		return nil, err
-	}
-	queryVector, err := e.embedQuery(query)
+	queryVector, err := e.embedQuery(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -801,14 +761,14 @@ func (e *Engine) searchCollection(backend, name, query string, topK int, useRera
 		sr.Backend = backend
 		merged = append(merged, sr)
 	}
-	merged = e.fuseWithBM25(backend, name, query, merged, recallCount, filter)
+	merged, err = e.fuseWithBM25(backend, name, query, merged, recallCount, filter)
+	if err != nil {
+		return nil, err
+	}
 	if rerankOn && len(merged) > 1 {
 		// A rerank failure is an error: silently returning vector order would
 		// make recall mysteriously "work differently" between runs.
-		if err := checkSearchBudget(deadline); err != nil {
-			return nil, err
-		}
-		reranked, err := e.applyRerank(query, merged, topK)
+		reranked, err := e.applyRerank(ctx, query, merged, topK)
 		if err != nil {
 			return nil, fmt.Errorf("rerank failed for '%s': %w", name, err)
 		}
@@ -819,23 +779,28 @@ func (e *Engine) searchCollection(backend, name, query string, topK int, useRera
 
 // SearchMulti searches across several collections and merges the results.
 // An empty collections list means "all enabled collections" (registry), or
-// every stored collection when the registry is empty.
-// Disabled collections are always skipped. A collection that fails on an
-// explicit request (missing, down, dim mismatch) is skipped with a WARN log
-// rather than aborting the whole batch; if every requested collection fails,
-// that is a loud error. An optional payload filter is
-// applied to every store.
-func (e *Engine) SearchMulti(query string, collections []string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
-	targets, _ := e.resolveTargets(collections)
+// every stored collection when the registry is empty. It embeds the query
+// once, searches each collection, merges and applies one global rerank.
+//
+// Every requested collection must succeed: a disabled collection, a dimension
+// mismatch, a store error or a keyword-search error aborts the search with an
+// error naming the collection. Silently skipping a broken collection returned
+// "partial memory" that looked like a successful recall — that is the
+// fail-open behaviour this code deliberately does not have. A rerank failure
+// is likewise an error, never a fall back to vector order.
+//
+// ctx is the caller's wait gate; mneme imposes no timeout of its own.
+func (e *Engine) SearchMulti(ctx context.Context, query string, collections []string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
+	targets, explicit := e.resolveTargets(collections)
 	if len(targets) == 0 {
+		if explicit {
+			return nil, fmt.Errorf("no searchable collections in %v (all disabled or unknown)", collections)
+		}
 		return nil, fmt.Errorf("no collections to search (all disabled or none exist)")
 	}
 
 	// Embed the query once
-	if err := checkSearchBudget(e.searchDeadline()); err != nil {
-		return nil, err
-	}
-	queryVector, err := e.embedQuery(query)
+	queryVector, err := e.embedQuery(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -852,34 +817,21 @@ func (e *Engine) SearchMulti(query string, collections []string, topK int, useRe
 		}
 	}
 
-	// Search each collection, tag results, merge. One bad library must not
-	// silence the others: every skip is logged with its reason so the server
-	// log is the report.
-	deadline := e.searchDeadline()
+	// Search each collection, tag results, merge. Any failure is loud.
+	backend := BackendVectra
 	var merged []SearchResult
-	var skipped []string
 	for _, name := range targets {
-		if err := checkSearchBudget(deadline); err != nil {
-			return nil, err
-		}
 		if en := e.registry.Get(name); en != nil && !en.Enabled {
-			log.Printf("SearchMulti skip '%s': collection is disabled", name)
-			skipped = append(skipped, name+" (disabled)")
-			continue
+			return nil, fmt.Errorf("collection '%s' is disabled", name)
 		}
 		// Dim pre-check: a vector in the wrong space gives garbage cosine
-		// scores, so skip with a clear reason instead of mixing spaces.
+		// scores, so stop with a clear reason instead of mixing spaces.
 		if en := e.registry.Get(name); en != nil && en.VectorDim > 0 && len(queryVector) > 0 && en.VectorDim != len(queryVector) {
-			log.Printf("SearchMulti skip '%s': dim mismatch (collection %d-d, query %d-d)", name, en.VectorDim, len(queryVector))
-			skipped = append(skipped, name+" (dim mismatch)")
-			continue
+			return nil, fmt.Errorf("collection '%s': dim mismatch (collection %d-d, query %d-d)", name, en.VectorDim, len(queryVector))
 		}
-		backend := BackendVectra
 		results, err := e.storeFor(name).Search(name, queryVector, recallCount, threshold, filter)
 		if err != nil {
-			log.Printf("SearchMulti skip '%s' (%s): %v", name, backend, err)
-			skipped = append(skipped, name)
-			continue
+			return nil, fmt.Errorf("search collection '%s' (%s): %w", name, backend, err)
 		}
 		var vecList []SearchResult
 		for _, r := range results {
@@ -887,19 +839,17 @@ func (e *Engine) SearchMulti(query string, collections []string, topK int, useRe
 			sr.Backend = backend
 			vecList = append(vecList, sr)
 		}
-		merged = append(merged, e.fuseWithBM25(backend, name, query, vecList, recallCount, filter)...)
-	}
-	if len(skipped) == len(targets) {
-		return nil, fmt.Errorf("all %d requested collections failed: %s", len(targets), strings.Join(skipped, "; "))
+		fused, err := e.fuseWithBM25(backend, name, query, vecList, recallCount, filter)
+		if err != nil {
+			return nil, err
+		}
+		merged = append(merged, fused...)
 	}
 
 	// Apply reranking if enabled. A rerank failure is an error, never a
 	// silent fall back to vector order.
 	if rerankOn && len(merged) > 1 {
-		if err := checkSearchBudget(deadline); err != nil {
-			return nil, err
-		}
-		reranked, err := e.applyRerank(query, merged, topK)
+		reranked, err := e.applyRerank(ctx, query, merged, topK)
 		if err != nil {
 			return nil, err
 		}
@@ -911,7 +861,7 @@ func (e *Engine) SearchMulti(query string, collections []string, topK int, useRe
 // SearchMultiDefault is SearchMulti with the settings-driven defaults that
 // SearchDefault applies (topK, threshold, rerank flag), for callers that name
 // an explicit list of collections.
-func (e *Engine) SearchMultiDefault(query string, collectionIDs []string, topK int, threshold *float64, filter map[string]any) ([]SearchResult, error) {
+func (e *Engine) SearchMultiDefault(ctx context.Context, query string, collectionIDs []string, topK int, threshold *float64, filter map[string]any) ([]SearchResult, error) {
 	st := e.settings.Get()
 	if topK <= 0 {
 		topK = st.DefaultTopK
@@ -923,7 +873,7 @@ func (e *Engine) SearchMultiDefault(query string, collectionIDs []string, topK i
 	if threshold != nil {
 		thr = *threshold
 	}
-	return e.SearchMulti(query, collectionIDs, topK, st.RerankEnabled, thr, filter)
+	return e.SearchMulti(ctx, query, collectionIDs, topK, st.RerankEnabled, thr, filter)
 }
 
 // resolveTargets maps a requested collection list to searchable names.
@@ -1135,9 +1085,8 @@ type SearchDebugResult struct {
 // SearchDebug runs a single-collection search and reports threshold kills.
 // It embeds once and searches twice (threshold, then 0): no rerank on the
 // killed set, they are shown in raw vector order.
-func (e *Engine) SearchDebug(query string, collection string, topK int, useRerank bool, threshold float64, filter map[string]any) (*SearchDebugResult, error) {
+func (e *Engine) SearchDebug(ctx context.Context, query string, collection string, topK int, useRerank bool, threshold float64, filter map[string]any) (*SearchDebugResult, error) {
 	t0 := time.Now()
-	deadline := e.searchDeadline()
 	// Truncation observability: boundQuery keeps the head; the console needs
 	// both lengths plus a preview to tell "long paste silently cut" apart
 	// from "genuinely no recall".
@@ -1145,11 +1094,8 @@ func (e *Engine) SearchDebug(query string, collection string, topK int, useReran
 	bounded := e.boundQuery(query)
 	truncLen := utf8.RuneCountInString(bounded)
 
-	if err := checkSearchBudget(deadline); err != nil {
-		return nil, err
-	}
 	tEmbed := time.Now()
-	queryVector, err := e.embedBounded(bounded)
+	queryVector, err := e.embedBounded(ctx, bounded)
 	embedMs := time.Since(tEmbed).Milliseconds()
 	if err != nil {
 		return nil, err
@@ -1189,7 +1135,10 @@ func (e *Engine) SearchDebug(query string, collection string, topK int, useReran
 		}
 	}
 
-	results = e.fuseWithBM25(backend, collection, query, results, recallCount, filter)
+	results, err = e.fuseWithBM25(backend, collection, query, results, recallCount, filter)
+	if err != nil {
+		return nil, err
+	}
 
 	reranked := false
 	var rerankMs int64
@@ -1198,11 +1147,8 @@ func (e *Engine) SearchDebug(query string, collection string, topK int, useReran
 		// No fail-open here either: a rerank failure must be visible in the
 		// console, not papered over with vector order. Operators can rerun
 		// with the toggle off to see the raw vector results.
-		if err := checkSearchBudget(deadline); err != nil {
-			return nil, err
-		}
 		tRerank := time.Now()
-		out, err := e.applyRerank(query, results, topK)
+		out, err := e.applyRerank(ctx, query, results, topK)
 		if err != nil {
 			return nil, fmt.Errorf("rerank failed: %w", err)
 		}
@@ -1244,9 +1190,9 @@ func (e *Engine) SearchDebug(query string, collection string, topK int, useReran
 
 // applyRerank reranks the merged candidates. Call sites propagate its error:
 // a rerank failure must be visible to the caller, never silently replaced by
-// vector order. There is no context deadline here — the rerank client owns its
-// total budget and, like the embed call, never cancels one-api mid-failover.
-func (e *Engine) applyRerank(query string, results []SearchResult, topK int) ([]SearchResult, error) {
+// vector order. ctx is the caller's wait gate; the call has no internal
+// timeout of its own — one-api decides how long scheduling takes.
+func (e *Engine) applyRerank(ctx context.Context, query string, results []SearchResult, topK int) ([]SearchResult, error) {
 	if len(results) <= 1 {
 		return results, nil
 	}
@@ -1256,7 +1202,7 @@ func (e *Engine) applyRerank(query string, results []SearchResult, topK int) ([]
 		texts[i] = r.Text
 	}
 
-	rerankResults, err := e.rerank.Rerank(query, texts, topK)
+	rerankResults, err := e.rerank.Rerank(ctx, query, texts, topK)
 	if err != nil {
 		return nil, err
 	}
@@ -1729,7 +1675,7 @@ func (e *Engine) indexTextInternalOn(backend string, text string, collectionID s
 	cpuMode := e.usesCPUCompute()
 	bs := e.effectiveEmbedBatchSize(cpuMode)
 	log.Printf("Index '%s': embedding %d chunks (batch_size=%d, cpu_mode=%v)", collectionID, len(chunks), bs, cpuMode)
-	embeddings, err := e.currentEmbedder().CreateEmbeddingsBatched(chunks, bs)
+	embeddings, err := e.currentEmbedder().CreateEmbeddingsBatched(context.Background(), chunks, bs)
 	if err != nil {
 		return nil, used, fmt.Errorf("failed to embed chunks: %w", err)
 	}

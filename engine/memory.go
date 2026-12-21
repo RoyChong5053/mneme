@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"math"
@@ -275,7 +276,7 @@ func (e *Engine) vectorSpotCheck(collectionID string, n int) (median float64, sa
 	for _, it := range items {
 		texts = append(texts, it.Text)
 	}
-	emb, err := e.currentEmbedder().CreateEmbeddingsBatched(texts, 8)
+	emb, err := e.currentEmbedder().CreateEmbeddingsBatched(context.Background(), texts, 8)
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("re-embed failed: %w", err)
 	}

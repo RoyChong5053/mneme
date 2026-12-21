@@ -45,8 +45,6 @@ func newWebEngine(t *testing.T, embedURL string) *Engine {
 		OverlapPercent:   30,
 		ChunkStrategy:    "window",
 		RerankEnabled:    false,
-		EmbedTimeout:     10 * 1000000000,
-		BulkEmbedTimeout: 10 * 1000000000,
 	}
 	e, err := NewEngine(cfg, settings.New("", settings.Settings{ActiveBackend: BackendVectra}))
 	if err != nil {

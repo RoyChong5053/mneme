@@ -110,7 +110,6 @@ type Settings struct {
 type EmbedProvider struct {
 	ID        string `json:"id"`
 	BaseURL   string `json:"base_url"`
-	BackupURL string `json:"backup_url,omitempty"`
 	Model     string `json:"model"`
 	Dim       int    `json:"dim,omitempty"`
 	Distance  string `json:"distance,omitempty"`

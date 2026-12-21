@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,16 +11,17 @@ import (
 )
 
 // RegisterTools registers all RAG MCP tools with the server. Search and store
-// are synchronous: they block until the result is ready, bounded by the one-api
-// embed/rerank budget. There is no background job queue or wait knob in the MCP
-// surface — one-api owns channel failover, and a failure is reported so the
-// caller can fail open (skip RAG and answer without retrieval).
+// are synchronous: they block until the result is ready. mneme imposes no
+// timeout, retry or failover of its own — one-api owns channel selection and
+// failover, and the calling frontend owns the hard wait gate (its request
+// context cancels the work here when its gate fires). Failures are reported as
+// errors, never papered over or degraded.
 func RegisterTools(server *Server, eng *engine.Engine) {
 	server.RegisterTool(Tool{
 		Name: "search_memory",
 		Description: "Search your persistent memory using semantic similarity. Returns relevant chunks from your knowledge base. " +
 			"Omit collection_id (and collection_ids) to use the configured default collection. " +
-			"Pass collection_ids to search several collections in one call: recall is merged and globally reranked to top_k; a collection that fails (dim mismatch) is skipped and reported in the server log. " +
+			"Pass collection_ids to search several collections in one call: recall is merged and globally reranked to top_k; every requested collection must succeed (a disabled collection, dim mismatch, store or keyword-search error fails the whole call with the collection named). " +
 			"With no default configured it searches all enabled collections. " +
 			"top_k, threshold and reranking default to server (WebUI) settings when omitted. " +
 			"Long queries are truncated to the server's query_max_chars setting (head kept) before embedding. " +
@@ -27,7 +29,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			"or a filter object with match.value clauses for advanced matching. " +
 			"This is the tool for meaning. For exact strings - URLs, IDs, error codes, version numbers, names, anything a typo would hide - use search_document instead: " +
 			"embedding similarity fuzzes over those, a literal search does not. " +
-			"The call is synchronous and can take up to the server's one-api timeout; if retrieval is unavailable the tool returns an error and the caller should proceed without RAG.",
+			"The call is synchronous and waits until one-api answers; if retrieval fails the tool returns an explicit error and no partial/degraded results are produced.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -64,7 +66,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"query"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		query, _ := args["query"].(string)
 		if strings.TrimSpace(query) == "" {
 			return nil, fmt.Errorf("query is required")
@@ -84,13 +86,13 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 		var err error
 		switch {
 		case len(collectionIDs) > 1:
-			results, err = eng.SearchMultiDefault(query, collectionIDs, topK, threshold, filter)
+			results, err = eng.SearchMultiDefault(ctx, query, collectionIDs, topK, threshold, filter)
 		default:
 			id := collectionID
 			if len(collectionIDs) == 1 {
 				id = collectionIDs[0]
 			}
-			results, err = eng.SearchDefault(query, id, topK, threshold, filter)
+			results, err = eng.SearchDefault(ctx, query, id, topK, threshold, filter)
 		}
 		if err != nil {
 			return nil, err
@@ -123,7 +125,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"text"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		text, _ := args["text"].(string)
 		collectionID, _ := args["collection_id"].(string)
 		metadata := getStringMapArg(args, "metadata")
@@ -157,7 +159,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		filter, _ := args["filter"].(map[string]any)
 		if filter == nil {
@@ -182,7 +184,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			"type":       "object",
 			"properties": map[string]any{},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collections, err := eng.ListCollections()
 		if err != nil {
 			return nil, err
@@ -198,7 +200,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			"type":       "object",
 			"properties": map[string]any{},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		status := eng.HealthCheck()
 		return formatHealthCheck(status), nil
 	})
@@ -215,7 +217,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 				},
 			},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		info, err := eng.DescribeCollections(collectionID)
 		if err != nil {
@@ -263,7 +265,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		meta := engine.CollectionMetaUpdate{}
 		if v, ok := args["display_name"].(string); ok {
@@ -309,7 +311,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id", "confirm"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		confirm := getBoolArg(args, "confirm", false)
 		if err := eng.DeleteCollection(collectionID, confirm); err != nil {
@@ -335,7 +337,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id", "chunk_id"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		chunkID, _ := args["chunk_id"].(string)
 		detail, err := eng.GetChunk(collectionID, chunkID)
@@ -379,7 +381,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		ids := getStringSliceArg(args, "ids")
 		filter, _ := args["filter"].(map[string]any)
@@ -406,7 +408,7 @@ func RegisterTools(server *Server, eng *engine.Engine) {
 			},
 			"required": []string{"collection_id"},
 		},
-	}, func(args map[string]any) (any, error) {
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		collectionID, _ := args["collection_id"].(string)
 		if strings.TrimSpace(collectionID) == "" {
 			return nil, fmt.Errorf("collection_id is required")
