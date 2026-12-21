@@ -136,6 +136,16 @@ func TestSearchMultiUnknownCollectionIsError(t *testing.T) {
 	}
 }
 
+// The single-collection / default path also reports a missing collection
+// loudly instead of answering "no results found".
+func TestSearchDefaultUnknownCollectionIsError(t *testing.T) {
+	e := newMultiTestEngine(t, nil)
+	_, err := e.SearchDefault(context.Background(), "q", "missing_col", 5, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "missing_col") || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("missing default collection must error, got: %v", err)
+	}
+}
+
 // A rerank failure is an error, never a silent fall back to vector order —
 // that silent swap is exactly what made recall mysteriously inconsistent.
 func TestSearchRerankFailureIsError(t *testing.T) {

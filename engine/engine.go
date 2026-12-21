@@ -729,6 +729,14 @@ func (e *Engine) fuseWithBM25(backend, name, query string, vectorList []SearchRe
 func (e *Engine) searchCollection(ctx context.Context, backend, name, query string, topK int, useRerank bool, threshold float64, filter map[string]any) ([]SearchResult, error) {
 	st := e.settings.Get()
 	rerankOn := useRerank && st.RerankEnabled
+	// A missing collection is a loud error, not an empty result set: the
+	// store answers zero hits for an unknown name, which made a typo'd
+	// default collection look like "nothing relevant".
+	if exists, exErr := e.storeFor(name).CollectionExists(name); exErr != nil {
+		return nil, fmt.Errorf("check collection '%s': %w", name, exErr)
+	} else if !exists {
+		return nil, fmt.Errorf("collection '%s' not found on %s%s", name, backend, e.collectionSuggestions(name))
+	}
 	queryVector, err := e.embedQuery(ctx, query)
 	if err != nil {
 		return nil, err
