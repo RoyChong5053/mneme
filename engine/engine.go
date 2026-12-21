@@ -60,10 +60,10 @@ type Engine struct {
 
 // EngineConfig holds configuration for the engine
 type EngineConfig struct {
-	VectraDir       string
-	Backend         string
-	DocsDir         string
-	MemoryDir       string
+	VectraDir      string
+	Backend        string
+	DocsDir        string
+	MemoryDir      string
 	OneAPIBaseURL  string
 	EmbedModel     string
 	EmbedProvider  string
@@ -75,13 +75,13 @@ type EngineConfig struct {
 	// flight at once. The interactive path has its own slot. 0 = default 2.
 	BulkConcurrency int
 	ChunkSize       int
-	OverlapPercent int
-	ChunkStrategy  string
-	RerankEnabled  bool
-	RerankRecall   int
-	QueryMaxChars  int
-	DocMaxChars    int
-	RegistryPath   string
+	OverlapPercent  int
+	ChunkStrategy   string
+	RerankEnabled   bool
+	RerankRecall    int
+	QueryMaxChars   int
+	DocMaxChars     int
+	RegistryPath    string
 	// SettingsPath is the runtime settings file (settings.json).
 	SettingsPath string
 	// HistoryPath is the append-only JSONL audit of every index/reindex/
@@ -821,6 +821,20 @@ func (e *Engine) SearchMulti(ctx context.Context, query string, collections []st
 	backend := BackendVectra
 	var merged []SearchResult
 	for _, name := range targets {
+		// Existence check first: a typo'd / deleted explicit collection must be
+		// a loud error, not a store that quietly returns zero hits while the
+		// other collections answer (that looked like a successful recall).
+		exists, exErr := e.storeFor(name).CollectionExists(name)
+		if exErr != nil {
+			return nil, fmt.Errorf("check collection '%s': %w", name, exErr)
+		}
+		if !exists {
+			hint := ""
+			if explicit {
+				hint = e.collectionSuggestions(name)
+			}
+			return nil, fmt.Errorf("collection '%s' not found on %s%s", name, backend, hint)
+		}
 		if en := e.registry.Get(name); en != nil && !en.Enabled {
 			return nil, fmt.Errorf("collection '%s' is disabled", name)
 		}

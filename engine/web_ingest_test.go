@@ -33,18 +33,18 @@ func newWebEngine(t *testing.T, embedURL string) *Engine {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &EngineConfig{
-		VectraDir:        dir + "/Vectra",
-		DocsDir:          dir + "/docs",
-		OneAPIBaseURL:    embedURL,
-		EmbedModel:       "embedding",
-		EmbedProvider:    "one-api",
-		VectorDim:        3,
-		VectorDistance:   "Cosine",
-		RegistryPath:     dir + "/collections.json",
-		ChunkSize:        500,
-		OverlapPercent:   30,
-		ChunkStrategy:    "window",
-		RerankEnabled:    false,
+		VectraDir:      dir + "/Vectra",
+		DocsDir:        dir + "/docs",
+		OneAPIBaseURL:  embedURL,
+		EmbedModel:     "embedding",
+		EmbedProvider:  "one-api",
+		VectorDim:      3,
+		VectorDistance: "Cosine",
+		RegistryPath:   dir + "/collections.json",
+		ChunkSize:      500,
+		OverlapPercent: 30,
+		ChunkStrategy:  "window",
+		RerankEnabled:  false,
 	}
 	e, err := NewEngine(cfg, settings.New("", settings.Settings{ActiveBackend: BackendVectra}))
 	if err != nil {

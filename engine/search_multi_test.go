@@ -95,6 +95,7 @@ func TestSearchMultiKeywordSearchFailureIsError(t *testing.T) {
 // error naming the mismatch — never scored as garbage or silently skipped.
 func TestSearchMultiDimMismatchIsError(t *testing.T) {
 	e := newMultiTestEngine(t, nil)
+	e.stores[BackendVectra].(*colStore).exists["dimcol"] = true
 	if err := e.registry.Update("dimcol", func(en *registry.Entry) {
 		en.Backend = BackendVectra
 		en.VectorDim = 768 // fake embedding server returns 3-d
@@ -111,6 +112,7 @@ func TestSearchMultiDimMismatchIsError(t *testing.T) {
 // An explicitly requested disabled collection is an error, not a silent skip.
 func TestSearchMultiDisabledCollectionIsError(t *testing.T) {
 	e := newMultiTestEngine(t, nil)
+	e.stores[BackendVectra].(*colStore).exists["offcol"] = true
 	if err := e.registry.Update("offcol", func(en *registry.Entry) {
 		en.Backend = BackendVectra
 		en.Enabled = false
@@ -121,6 +123,16 @@ func TestSearchMultiDisabledCollectionIsError(t *testing.T) {
 	_, err := e.SearchMulti(context.Background(), "q", []string{"offcol", "good"}, 5, false, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatalf("disabled collection must abort the search with a disabled error, got: %v", err)
+	}
+}
+
+// An explicitly requested collection that does not exist is an error naming
+// it — never a quiet zero-hit search that looks like a successful recall.
+func TestSearchMultiUnknownCollectionIsError(t *testing.T) {
+	e := newMultiTestEngine(t, nil)
+	_, err := e.SearchMulti(context.Background(), "q", []string{"good", "nope"}, 5, false, 0, nil)
+	if err == nil || !strings.Contains(err.Error(), "nope") || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("unknown collection must abort the search with a not-found error, got: %v", err)
 	}
 }
 
