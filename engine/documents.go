@@ -278,6 +278,17 @@ func (e *Engine) DocsPath(rel string) string {
 	return filepath.ToSlash(filepath.Join(base, filepath.FromSlash(rel)))
 }
 
+// DocRel returns the vault-relative (slash-separated) path of abs when the
+// file lives inside the documents vault; "" when it does not (a file next to
+// the vault, or outside the data bank entirely).
+func (e *Engine) DocRel(abs string) string {
+	rel, err := filepath.Rel(e.documentsDir(), abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
 // compileCategoryRules compiles the category rule table. An invalid rule is
 // reported and skipped: one bad regex must not take the vault down.
 func compileCategoryRules(rules []CategoryRule) ([]compiledCategoryRule, error) {
@@ -576,6 +587,10 @@ type DocContent struct {
 	Meta DocMeta  `json:"meta"`
 	Body string   `json:"body"`
 	Tags []string `json:"tags,omitempty"`
+	// Split is set when this document was split into parts at ingest: Body
+	// is then empty and the manifest says where the parts are. Callers
+	// (read_document) answer with the part list instead of the body.
+	Split *SplitManifest `json:"split,omitempty"`
 }
 
 // ReadDocument reads one document out of the vault. rel is relative to the
@@ -584,6 +599,12 @@ func (e *Engine) ReadDocument(rel string) (*DocContent, error) {
 	abs, err := e.docAbsolutePath(rel)
 	if err != nil {
 		return nil, err
+	}
+	// A split original is answered by its manifest: the body would be the
+	// whole giant file, while what a caller needs is the part list (each
+	// part is indexed separately and read by its own path).
+	if man, merr := LoadSplitManifest(abs); merr == nil && man != nil {
+		return &DocContent{Path: abs, Rel: filepath.ToSlash(rel), Split: man}, nil
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {

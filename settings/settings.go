@@ -41,6 +41,11 @@ type Settings struct {
 	// GPU path is active. 0 = auto (GPU 32, CPU fallback capped to 4). A
 	// positive value overrides the GPU size; the CPU fallback still caps it.
 	EmbedBatchSize int `json:"embed_batch_size"`
+	// SplitThresholdMB is the document size above which ingest splits the
+	// file into line-aligned parts (each part gets its own index job).
+	// 0 = default 10MB. Parts live next to the original in <name>.parts/
+	// with a manifest; see engine/split.go.
+	SplitThresholdMB int `json:"split_threshold_mb"`
 	// EmbedProviders lists every embed endpoint the server can talk to
 	// (one-api fan-out, openrouter, ...). Switching providers only affects
 	// new writes: existing collections keep the provenance recorded at
@@ -130,6 +135,7 @@ type Patch struct {
 	QueryMaxChars           *int             `json:"query_max_chars"`
 	DocMaxChars             *int             `json:"doc_max_chars"`
 	EmbedBatchSize          *int             `json:"embed_batch_size"`
+	SplitThresholdMB        *int             `json:"split_threshold_mb"`
 	EmbedProviders          *[]EmbedProvider `json:"embed_providers"`
 	ActiveEmbedProvider     *string          `json:"active_embed_provider"`
 	BM25Enabled             *bool            `json:"bm25_enabled"`
@@ -240,6 +246,9 @@ func (s *Store) Update(p Patch) error {
 	}
 	if p.EmbedBatchSize != nil {
 		s.data.EmbedBatchSize = *p.EmbedBatchSize
+	}
+	if p.SplitThresholdMB != nil {
+		s.data.SplitThresholdMB = *p.SplitThresholdMB
 	}
 	if p.EmbedProviders != nil {
 		s.data.EmbedProviders = *p.EmbedProviders

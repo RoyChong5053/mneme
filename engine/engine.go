@@ -1258,8 +1258,12 @@ type ResolvedChunkOptions struct {
 	Strategy string
 }
 
-// ProgressFunc reports upsert progress: doneChunks of totalChunks.
-type ProgressFunc func(doneChunks, totalChunks int)
+// ProgressFunc reports ingest progress. phase is "embedding" while chunks
+// are being vectorized and "upserting" while points land in the store;
+// doneChunks/totalChunks count chunks within the current phase. Both phases
+// report so the dashboard shows real movement during the long embedding leg
+// instead of sitting at 0/0.
+type ProgressFunc func(phase string, doneChunks, totalChunks int)
 
 // ResolveChunkOptions fills zero values from global config.
 // Zero means "use global" (the dashboard sends 0 for defaults);
@@ -1691,13 +1695,26 @@ func (e *Engine) indexTextInternalOn(backend string, text string, collectionID s
 		return &IndexResult{ChunksIndexed: 0, Collection: collectionID}, used, nil
 	}
 
+	// Hard cap: one source above this many chunks is a chunking-option
+	// mistake (tiny chunk_size) or a legacy unsplit giant, and would blow up
+	// the per-source index rewrite. Fail loudly with the fix instead.
+	if len(chunks) > maxChunksPerSource {
+		return nil, used, fmt.Errorf("source '%s' produces %d chunks, over the %d-chunk per-source cap: split the document into smaller files (POST /api/documents/split) or use a larger chunk_size", sourceName, len(chunks), maxChunksPerSource)
+	}
+
 	// Embed all chunks. Batch cap follows the compute mode: GPU uses the
 	// configured embed_batch_size (0 => 32), the CPU fallback is capped at
 	// embedBatchSizeCPU (4) so a 32-text batch never crashes the weak nodes.
 	cpuMode := e.usesCPUCompute()
 	bs := e.effectiveEmbedBatchSize(cpuMode)
 	log.Printf("Index '%s': embedding %d chunks (batch_size=%d, cpu_mode=%v)", collectionID, len(chunks), bs, cpuMode)
-	embeddings, err := e.currentEmbedder().CreateEmbeddingsBatched(context.Background(), chunks, bs)
+	// Report embedding progress per batch: this is the long leg (minutes to
+	// hours on a CPU channel) and the dashboard must show it moving.
+	embeddings, err := e.currentEmbedder().CreateEmbeddingsBatchedProgress(context.Background(), chunks, bs, func(done, total int) {
+		if prog != nil {
+			prog("embedding", done, total)
+		}
+	})
 	if err != nil {
 		return nil, used, fmt.Errorf("failed to embed chunks: %w", err)
 	}
@@ -1754,6 +1771,14 @@ func (e *Engine) indexTextInternalOn(backend string, text string, collectionID s
 				md["tags_expanded"] = strings.Join(callExpanded, ",")
 			}
 			payload["metadata"] = md
+			// Split provenance rides at the top level too, so a hit on a
+			// part says which original it came from without parsing the
+			// metadata sub-map.
+			for _, k := range []string{"original_file", "part_index", "total_parts"} {
+				if v, ok := metadata[k]; ok && v != "" {
+					payload[k] = v
+				}
+			}
 		}
 
 		points[i] = Point{
@@ -1801,8 +1826,11 @@ func (e *Engine) indexTextInternalOn(backend string, text string, collectionID s
 		}
 	}
 
-	// Upsert points in batches so large documents stay in small files.
-	const upsertBatchSize = 100
+	// Upsert points in batches. The batch size trades rewrite cost against
+	// RAM: FileStore rewrites the whole source index per batch, so small
+	// batches on a giant source are quadratic. 500 keeps the per-source
+	// rewrite count low while one batch's in-memory copy stays modest.
+	const upsertBatchSize = 500
 	for start := 0; start < len(points); start += upsertBatchSize {
 		end := start + upsertBatchSize
 		if end > len(points) {
@@ -1812,7 +1840,7 @@ func (e *Engine) indexTextInternalOn(backend string, text string, collectionID s
 			return &IndexResult{ChunksIndexed: start, Collection: collectionID, Replaced: replaced}, used, fmt.Errorf("failed to upsert points [%d:%d]: %w", start, end, err)
 		}
 		if prog != nil {
-			prog(end, len(points))
+			prog("upserting", end, len(points))
 		}
 	}
 	log.Printf("Indexed %d chunks into collection '%s' (%d upsert batches)", len(chunks), collectionID, (len(points)+upsertBatchSize-1)/upsertBatchSize)

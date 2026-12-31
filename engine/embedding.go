@@ -212,7 +212,7 @@ const defaultEmbedBatchSize = 32
 // This is the INTERACTIVE path (a query embed during a search): it uses the
 // query limiter, so a background ingest cannot delay it.
 func (c *EmbeddingClient) CreateEmbeddings(ctx context.Context, texts []string) ([][]float32, error) {
-	return c.createEmbeddings(ctx, texts, 0, classQuery)
+	return c.createEmbeddings(ctx, texts, 0, classQuery, nil)
 }
 
 // CreateEmbeddingsBatched is CreateEmbeddings with a caller-chosen batch cap
@@ -221,10 +221,17 @@ func (c *EmbeddingClient) CreateEmbeddings(ctx context.Context, texts []string) 
 // This is the BACKGROUND path (index jobs, web ingests): it uses the bulk
 // limiter.
 func (c *EmbeddingClient) CreateEmbeddingsBatched(ctx context.Context, texts []string, batchSize int) ([][]float32, error) {
-	return c.createEmbeddings(ctx, texts, batchSize, classBulk)
+	return c.createEmbeddings(ctx, texts, batchSize, classBulk, nil)
 }
 
-func (c *EmbeddingClient) createEmbeddings(ctx context.Context, texts []string, batchSize int, class embedClass) ([][]float32, error) {
+// CreateEmbeddingsBatchedProgress is CreateEmbeddingsBatched with a progress
+// callback fired after each successful batch (done, total). Index jobs use it
+// so the long embedding leg reports movement instead of a frozen 0/0.
+func (c *EmbeddingClient) CreateEmbeddingsBatchedProgress(ctx context.Context, texts []string, batchSize int, prog func(done, total int)) ([][]float32, error) {
+	return c.createEmbeddings(ctx, texts, batchSize, classBulk, prog)
+}
+
+func (c *EmbeddingClient) createEmbeddings(ctx context.Context, texts []string, batchSize int, class embedClass, prog func(done, total int)) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -236,7 +243,14 @@ func (c *EmbeddingClient) createEmbeddings(ctx context.Context, texts []string, 
 	// Small input: single request (fast path, preserves old behavior)
 	if len(texts) <= bs {
 		req := EmbeddingRequest{Model: c.model, Input: texts}
-		return c.callEndpoint(ctx, req, class)
+		embeddings, err := c.callEndpoint(ctx, req, class)
+		if err != nil {
+			return nil, err
+		}
+		if prog != nil {
+			prog(len(texts), len(texts))
+		}
+		return embeddings, nil
 	}
 
 	// Large input: batch sequentially to avoid timeouts
@@ -252,6 +266,9 @@ func (c *EmbeddingClient) createEmbeddings(ctx context.Context, texts []string, 
 			return nil, fmt.Errorf("batch [%d:%d]/%d (batch_size=%d): %w", start, end, len(texts), bs, err)
 		}
 		all = append(all, embeddings...)
+		if prog != nil {
+			prog(end, len(texts))
+		}
 	}
 
 	return all, nil

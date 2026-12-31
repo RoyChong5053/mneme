@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -67,6 +68,11 @@ type Job struct {
 	Overlap    int    `json:"overlap,omitempty"`
 	Strategy   string `json:"strategy,omitempty"`
 	Rebuild    bool   `json:"rebuild,omitempty"`
+	// Metadata is the per-call chunk metadata handed to the index (e.g.
+	// original_file/part_index/total_parts for a part of a split document).
+	// It is kept on the job so a retry re-indexes the same part with the
+	// same provenance.
+	Metadata map[string]string `json:"metadata,omitempty"`
 
 	// Label is a human-readable title for the job: for a web ingest it is
 	// the search query, so the dashboard says what is being filed instead of
@@ -262,8 +268,9 @@ func (m *Manager) SubmitWeb(label, collection string, run func(prog func(WebProg
 
 // SubmitIndex queues a file index job. absPath must already be jailed.
 // backend is accepted for compatibility and always resolves to vectra
-// to force where the vectors land.
-func (m *Manager) SubmitIndex(absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool) *Job {
+// to force where the vectors land. meta is per-call chunk metadata (may be
+// nil) and label an optional dashboard title.
+func (m *Manager) SubmitIndex(absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool, meta map[string]string, label string) *Job {
 	size, overlap := 0, 0
 	var strategy string
 	if opts != nil {
@@ -279,12 +286,69 @@ func (m *Manager) SubmitIndex(absPath, collection, backend string, opts *engine.
 		j.Overlap = overlap
 		j.Strategy = strategy
 		j.Rebuild = rebuild
+		j.Metadata = meta
+		j.Label = label
 	})
-	go m.runIndex(job, absPath, collection, backend, opts, rebuild)
+	go m.runIndex(job, absPath, collection, backend, opts, rebuild, meta)
 	return m.Get(job.ID)
 }
 
-func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool) {
+// SubmitIndexFile is the dashboard entry point for indexing a vault
+// document. Documents over the engine's split threshold are split into parts
+// first (manifest-driven; stale parts of an earlier split are removed) and
+// each part gets its own retryable job labelled [part N/M]; smaller files
+// get one plain job. Returns the queued jobs and, when the file was split,
+// the manifest describing the parts.
+//
+// rel is the document's vault-relative path; absPath its absolute path. A
+// file outside the documents vault (rel == "") cannot be split through the
+// vault API and is indexed as one file.
+func (m *Manager) SubmitIndexFile(rel, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool) ([]*Job, *engine.SplitManifest, error) {
+	st, err := os.Stat(absPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if rel == "" || st.Size() <= m.eng.SplitThresholdBytes() {
+		return []*Job{m.SubmitIndex(absPath, collection, backend, opts, rebuild, nil, "")}, nil, nil
+	}
+	if rebuild {
+		return nil, nil, fmt.Errorf("rebuild mode cannot index a split document: each part job would purge the collection and erase the other parts — purge the collection first, then index in append mode")
+	}
+	man, err := m.eng.SplitLargeDocument(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	if man == nil {
+		// Within threshold after all: index as one file.
+		return []*Job{m.SubmitIndex(absPath, collection, backend, opts, rebuild, nil, "")}, nil, nil
+	}
+	return m.SubmitIndexParts(man, collection, backend, opts, rebuild), man, nil
+}
+
+// SubmitIndexParts queues one index job per part of a split manifest. Each
+// part carries the original's provenance (original_file/part_index/
+// total_parts) so a hit says which document it came from, and a
+// [part N/M] label so the dashboard tells the parts apart.
+func (m *Manager) SubmitIndexParts(man *engine.SplitManifest, collection, backend string, opts *engine.ChunkOptions, rebuild bool) []*Job {
+	base := filepath.Base(man.Original)
+	out := make([]*Job, 0, len(man.Parts))
+	for i, p := range man.Parts {
+		abs, err := m.eng.DocumentAbsPath(p.Rel)
+		if err != nil {
+			log.Printf("split part %s: resolve failed: %v", p.Rel, err)
+			continue
+		}
+		meta := map[string]string{
+			"original_file": man.Original,
+			"part_index":    strconv.Itoa(i + 1),
+			"total_parts":   strconv.Itoa(len(man.Parts)),
+		}
+		out = append(out, m.SubmitIndex(abs, collection, backend, opts, rebuild, meta, fmt.Sprintf("[part %d/%d] %s", i+1, len(man.Parts), base)))
+	}
+	return out
+}
+
+func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool, meta map[string]string) {
 	maxAttempts := m.maxAttempts
 	if maxAttempts <= 0 {
 		maxAttempts = defaultIndexMaxAttempts
@@ -301,7 +365,7 @@ func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *
 		attempt int
 	)
 	for attempt = 1; attempt <= maxAttempts; attempt++ {
-		res, err = m.runIndexAttempt(job, absPath, collection, backend, opts, rebuild, attempt)
+		res, err = m.runIndexAttempt(job, absPath, collection, backend, opts, rebuild, meta, attempt)
 		if err == nil {
 			break
 		}
@@ -364,7 +428,7 @@ func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *
 // runIndexAttempt runs one attempt while holding an index worker slot. The
 // slot is released before the retry backoff sleep so a waiting job can run
 // while this one cools down.
-func (m *Manager) runIndexAttempt(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool, attempt int) (*engine.IndexResult, error) {
+func (m *Manager) runIndexAttempt(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool, meta map[string]string, attempt int) (*engine.IndexResult, error) {
 	m.sem <- struct{}{} // wait for a worker slot
 	defer func() { <-m.sem }()
 
@@ -374,18 +438,21 @@ func (m *Manager) runIndexAttempt(job *Job, absPath, collection, backend string,
 		j.Attempts = attempt
 		j.RetryAt = ""
 	})
-	prog := func(done, total int) {
+	// The engine reports two phases: "embedding" (the long leg — minutes to
+	// hours on a CPU channel) and "upserting". Both move DoneChunks so the
+	// dashboard never sits at a frozen 0/0.
+	prog := func(phase string, done, total int) {
 		m.update(job.ID, func(j *Job) {
-			j.Stage = "upserting"
+			j.Stage = phase
 			j.DoneChunks = done
 			j.TotalChunks = total
 		})
 	}
 	m.update(job.ID, func(j *Job) { j.Stage = "chunking+embedding" })
 	if rebuild {
-		return m.eng.ReindexDocumentOn(backend, absPath, collection, nil, opts, prog)
+		return m.eng.ReindexDocumentOn(backend, absPath, collection, meta, opts, prog)
 	}
-	return m.eng.IndexDocumentOn(backend, absPath, collection, nil, opts, prog)
+	return m.eng.IndexDocumentOn(backend, absPath, collection, meta, opts, prog)
 }
 
 // indexRetryDelay is the backoff before the next attempt after `attempt`
@@ -475,7 +542,7 @@ func (m *Manager) RetryIndexJob(id string) (*Job, error) {
 		return nil, fmt.Errorf("engine is unavailable")
 	}
 	opts := &engine.ChunkOptions{Size: cp.ChunkSize, OverlapPercent: cp.Overlap, Strategy: cp.Strategy}
-	return m.SubmitIndex(cp.File, cp.Collection, cp.Backend, opts, cp.Rebuild), nil
+	return m.SubmitIndex(cp.File, cp.Collection, cp.Backend, opts, cp.Rebuild, cp.Metadata, cp.Label), nil
 }
 
 // Await blocks until the job reaches done/error or d elapses. d<0 waits

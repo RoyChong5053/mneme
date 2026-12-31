@@ -146,6 +146,9 @@ func RegisterDocumentTools(server *Server, eng *engine.Engine) {
 		if err != nil {
 			return nil, err
 		}
+		if doc.Split != nil {
+			return formatSplitDocument(doc), nil
+		}
 		body := doc.Body
 		totalLines := strings.Count(body, "\n") + 1
 		totalRunes := utf8.RuneCountInString(body)
@@ -361,4 +364,22 @@ func docTitle(doc engine.DocSearchHit) string {
 		return doc.Title
 	}
 	return doc.Path
+}
+
+// formatSplitDocument answers read_document on a split original: the part
+// list, not the body. The original is kept whole for download; each part is
+// indexed separately and read by its own path.
+func formatSplitDocument(doc *engine.DocContent) string {
+	man := doc.Split
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("Path: %s\n", doc.Rel))
+	b.WriteString(fmt.Sprintf("This document was split into %d parts at ingest (original %s, threshold %d MB, split %s).\n",
+		len(man.Parts), engine.HumanBytes(man.OriginalBytes), man.ThresholdMB, man.CreatedAt))
+	b.WriteString("The original is kept whole — download it for the full text. Each part is indexed separately; semantic hits on this content carry original_file = this path and part_index/total_parts.\n\n")
+	b.WriteString("Parts:\n")
+	for i, p := range man.Parts {
+		b.WriteString(fmt.Sprintf("  %d/%d  %s  (%s, sha256 %s…)\n", i+1, len(man.Parts), p.Rel, engine.HumanBytes(p.Bytes), p.SHA256[:12]))
+	}
+	b.WriteString("\nRead a part with read_document on its path (from_line/to_line apply per part).")
+	return b.String()
 }

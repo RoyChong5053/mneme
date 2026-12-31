@@ -159,8 +159,29 @@ func (h *Handler) handleSubmitIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := &engine.ChunkOptions{Size: body.ChunkSize, OverlapPercent: body.OverlapPercent, Strategy: body.Strategy}
-	job := h.jobs.SubmitIndex(abs, body.Collection, backend, opts, rebuild)
-	writeJSON(w, http.StatusAccepted, job)
+	// rel is vault-relative when the file is a vault document ("" otherwise):
+	// SubmitIndexFile splits oversized vault documents into parts and queues
+	// one job per part; everything else gets the single job it used to.
+	rel := h.eng.DocRel(abs)
+	jobList, man, err := h.jobs.SubmitIndexFile(rel, abs, body.Collection, backend, opts, rebuild)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if man != nil {
+		ids := make([]string, 0, len(jobList))
+		for _, j := range jobList {
+			ids = append(ids, j.ID)
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"status":   "split",
+			"parts":    len(man.Parts),
+			"job_ids":  ids,
+			"manifest": man,
+		})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, jobList[0])
 }
 
 func (h *Handler) handleJobs(w http.ResponseWriter, r *http.Request) {

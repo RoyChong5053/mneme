@@ -246,6 +246,62 @@ func (h *Handler) handleDocumentImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, job)
 }
 
+// handleDocumentSplit splits an oversized vault document into parts
+// (manifest-driven, in place: the original stays whole for download and
+// provenance) and, when a collection is given, queues one index job per
+// part. Files within the split threshold are left alone.
+func (h *Handler) handleDocumentSplit(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path       string `json:"path"`
+		Collection string `json:"collection"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err))
+		return
+	}
+	rel := strings.TrimSpace(body.Path)
+	if rel == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("path is required"))
+		return
+	}
+	if _, err := h.eng.DocumentAbsPath(rel); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	man, err := h.eng.SplitLargeDocument(rel)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if man == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":  "ok",
+			"split":   false,
+			"message": "document is within the split threshold — index it as one source",
+		})
+		return
+	}
+	resp := map[string]any{
+		"status":   "ok",
+		"split":    true,
+		"parts":    len(man.Parts),
+		"manifest": man,
+	}
+	if col := strings.TrimSpace(body.Collection); col != "" {
+		if !collectionNameRe.MatchString(col) {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("bad collection name (A-Za-z0-9_-, max 64, must start alnum)"))
+			return
+		}
+		js := h.jobs.SubmitIndexParts(man, col, engine.BackendVectra, nil, false)
+		ids := make([]string, 0, len(js))
+		for _, j := range js {
+			ids = append(ids, j.ID)
+		}
+		resp["job_ids"] = ids
+	}
+	writeJSON(w, http.StatusAccepted, resp)
+}
+
 // handleDocumentUpload files an uploaded file into the vault. The document
 // is filed by machine: dated, categorized and named after its content hash.
 func (h *Handler) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {

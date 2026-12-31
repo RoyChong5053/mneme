@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -157,7 +159,7 @@ func TestIndexJobRetriesTransientEmbeddingFailure(t *testing.T) {
 	m.maxAttempts = 3
 	m.sleep = func(time.Duration) {}
 
-	job := m.SubmitIndex(doc, "testcol", "vectra", nil, false)
+	job := m.SubmitIndex(doc, "testcol", "vectra", nil, false, nil, "")
 	got, done := m.Await(job.ID, 5*time.Second)
 	if !done {
 		t.Fatal("job did not finish")
@@ -198,7 +200,7 @@ func TestFailedIndexJobCanBeRetriedManually(t *testing.T) {
 	m.maxAttempts = 1 // no automatic retry: reach terminal error fast
 	m.sleep = func(time.Duration) {}
 
-	job := m.SubmitIndex(doc, "testcol", "vectra", nil, false)
+	job := m.SubmitIndex(doc, "testcol", "vectra", nil, false, nil, "")
 	got, done := m.Await(job.ID, 5*time.Second)
 	if !done || got.State != StateError {
 		t.Fatalf("expected failed job, got done=%v %+v", done, got)
@@ -233,5 +235,86 @@ func TestRetryIndexJobErrors(t *testing.T) {
 	}
 	if _, err := m.RetryIndexJob("job-does-not-exist"); err == nil {
 		t.Fatal("expected error for unknown job")
+	}
+}
+
+// Oversized documents split at submit time: one retryable job per part,
+// each labelled [part N/M] and carrying the original's provenance.
+func TestSubmitIndexFileSplitsOversizedDocument(t *testing.T) {
+	// The fake embedder answers one vector per input text so batched
+	// requests (many chunks) succeed.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		data := make([]any, len(req.Input))
+		for i := range req.Input {
+			data[i] = map[string]any{"embedding": []float32{0.1, 0.2, 0.3}, "index": i}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	docsDir := filepath.Join(dir, "documents")
+	if err := os.MkdirAll(docsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &engine.EngineConfig{
+		VectraDir:      filepath.Join(dir, "Vectra"),
+		DocsDir:        filepath.Join(dir, "docs"),
+		DocumentsDir:   docsDir,
+		OneAPIBaseURL:  srv.URL,
+		EmbedModel:     "embedding",
+		EmbedProvider:  "one-api",
+		VectorDim:      3,
+		VectorDistance: "Cosine",
+		RegistryPath:   filepath.Join(dir, "collections.json"),
+		ChunkSize:      500,
+		OverlapPercent: 30,
+		ChunkStrategy:  "window",
+	}
+	eng, err := engine.NewEngine(cfg, settings.New("", settings.Settings{ActiveBackend: engine.BackendVectra, SplitThresholdMB: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.Join(docsDir, "big.txt")
+	// Just over the 1MB threshold: exactly two parts.
+	if err := os.WriteFile(abs, []byte(strings.Repeat("a", (1<<20)+10)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManager(eng, 2)
+	jobs, man, err := m.SubmitIndexFile("big.txt", abs, "testcol", "vectra", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if man == nil || len(man.Parts) != 2 || len(jobs) != 2 {
+		t.Fatalf("expected 2 parts and 2 jobs, got man=%+v jobs=%d", man, len(jobs))
+	}
+	if jobs[0].Label != "[part 1/2] big.txt" || jobs[1].Label != "[part 2/2] big.txt" {
+		t.Errorf("labels wrong: %q / %q", jobs[0].Label, jobs[1].Label)
+	}
+	if jobs[0].Metadata["original_file"] != "big.txt" || jobs[0].Metadata["part_index"] != "1" || jobs[0].Metadata["total_parts"] != "2" {
+		t.Errorf("part metadata wrong: %+v", jobs[0].Metadata)
+	}
+	if jobs[1].Metadata["part_index"] != "2" {
+		t.Errorf("second part metadata wrong: %+v", jobs[1].Metadata)
+	}
+	for _, j := range jobs {
+		got, done := m.Await(j.ID, 60*time.Second)
+		if !done || got.State != StateDone {
+			t.Fatalf("part job %s: done=%v state=%s err=%s", j.ID, done, got.State, got.Error)
+		}
+		if got.TotalChunks == 0 || got.DoneChunks != got.TotalChunks {
+			t.Errorf("part job progress not reported: %+v", got)
+		}
+	}
+	// The manifest and every part exist on disk.
+	for _, p := range man.Parts {
+		if _, err := os.Stat(filepath.Join(docsDir, p.Rel)); err != nil {
+			t.Errorf("part %s missing on disk: %v", p.Rel, err)
+		}
 	}
 }

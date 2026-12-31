@@ -353,6 +353,7 @@
       <div class="field"><label for="s-qmax">Query max chars</label><input type="number" id="s-qmax" min="0" title="Truncate the query to N chars before embedding &amp; reranking (runes, keeps the head, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
       <div class="field"><label for="s-dmax">Doc max chars</label><input type="number" id="s-dmax" min="0" title="Rerank document truncation (runes, 0 = unlimited)"><span class="hint">0 = unlimited</span></div>
       <div class="field"><label for="s-ebatch">Embed batch</label><input type="number" id="s-ebatch" min="0" max="128" title="Texts per embedding POST for index jobs. 0 = auto (32 default, capped to 4 in CPU mode). A positive value overrides the GPU size; the CPU fallback still caps it."><span class="hint">0 = auto</span></div>
+      <div class="field"><label for="s-splitmb">Split threshold (MB)</label><input type="number" id="s-splitmb" min="1" max="100" title="Documents larger than this are split into line-aligned parts at ingest; each part gets its own index job. Parts live next to the original in &lt;name&gt;.parts/ with a manifest. 0/blank = default 10."><span class="hint">default 10</span></div>
       <div class="field"><label for="s-provider">Embedding provider</label><select id="s-provider"><option value="">one-api (config)</option></select><span class="hint">Switching affects new writes only</span></div>
     </div>
     <div id="s-status" class="prov" aria-live="polite"></div>

@@ -764,6 +764,7 @@ async function loadSettings() {
   document.getElementById('s-qmax').value = s.query_max_chars || 0;
   document.getElementById('s-dmax').value = s.doc_max_chars || 0;
   document.getElementById('s-ebatch').value = s.embed_batch_size || 0;
+  document.getElementById('s-splitmb').value = s.split_threshold_mb || 10;
   document.getElementById('s-bm25').checked = s.bm25_enabled !== false;
   const provSel = document.getElementById('s-provider');
   provSel.innerHTML = '<option value="">one-api (config)</option>' + (s.embed_providers || []).map(p => '<option value="' + esc(p.id) + '">' + esc(p.id) + (p.model ? ' · ' + esc(p.model) : '') + '</option>').join('');
@@ -795,6 +796,7 @@ function settingsPayload() {
     query_max_chars: +g('s-qmax').value || 0,
     doc_max_chars: +g('s-dmax').value || 0,
     embed_batch_size: +g('s-ebatch').value || 0,
+    split_threshold_mb: +g('s-splitmb').value || 10,
     bm25_enabled: g('s-bm25').checked,
     active_embed_provider: g('s-provider').value,
     default_search_provider: g('s-wprovider').value,
@@ -837,6 +839,7 @@ function validateSettings() {
     ['s-qmax', 'Query max chars', 0, 1e9, true, 'retrieval'],
     ['s-dmax', 'Doc max chars', 0, 1e9, true, 'retrieval'],
     ['s-ebatch', 'Embed batch', 0, 128, true, 'retrieval'],
+    ['s-splitmb', 'Split threshold', 1, 100, true, 'retrieval'],
     ['s-wcount', 'Search results', 0, 50, true, 'websearch'],
     ['s-wfresh', 'Freshness days', 0, 36500, true, 'websearch'],
     ['s-wingest', 'Ingest count', 0, 50, true, 'websearch']
@@ -1443,7 +1446,11 @@ async function submitIndex() {
     loadJobs();
     // The job's home is now a page: go there and watch it run.
     location.hash = '#/jobs';
-    toast('job ' + job.id + ' queued — watching it on the Jobs page');
+    if (job.status === 'split') {
+      toast('file over threshold — split into ' + job.parts + ' parts, ' + job.job_ids.length + ' index jobs queued — watching them on the Jobs page');
+    } else {
+      toast('job ' + job.id + ' queued — watching it on the Jobs page');
+    }
   } catch (e) { toast('submit failed: ' + e.message, 'err'); }
 }
 
@@ -1523,7 +1530,7 @@ function renderJobs() {
     const canRetry = j.state === 'error' && j.kind !== 'web' && j.file;
     d.innerHTML = topHtml(j.backend ? '<span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') +
       '<div class="job-mid">' + esc(j.collection) + (j.rebuild ? '<span class="dim">(rebuild)</span>' : '') +
-      '<small>' + esc((j.file || '').split('/').pop()) + '</small></div>' +
+      '<small>' + esc(j.label || (j.file || '').split('/').pop()) + '</small></div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
       '<div class="job-meta"><small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks (' + pct + '%)' +
       (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + '</small>' +

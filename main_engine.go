@@ -34,6 +34,7 @@ func buildEngine(cfg *Config, cfgDir string) (*engine.Engine, error) {
 		QueryMaxChars:              cfg.Rerank.QueryMaxChars,
 		DocMaxChars:                cfg.Rerank.DocMaxChars,
 		EmbedBatchSize:             0,
+		SplitThresholdMB:           10,
 		FailoverEnabled:            true,
 		BM25Enabled:                true,
 		FusionMethod:               "rrf",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -189,6 +190,35 @@ func (e *Engine) importOneFile(path string, channel string, collection string, r
 			"kind":        "import",
 			"visibility":  "agent",
 			"collection":  collection,
+		}
+		// Oversized documents are split into parts at ingest so no single
+		// source can blow up the per-source index rewrite; each part is
+		// indexed with the original's provenance.
+		if st.Size() > e.SplitThresholdBytes() {
+			man, serr := e.SplitLargeDocument(file.Rel)
+			if serr != nil {
+				return "", fmt.Errorf("filed but split failed: %w", serr)
+			}
+			if man != nil {
+				for i, p := range man.Parts {
+					pmeta := map[string]string{}
+					for k, v := range meta {
+						pmeta[k] = v
+					}
+					pmeta["original_file"] = man.Original
+					pmeta["part_index"] = strconv.Itoa(i + 1)
+					pmeta["total_parts"] = strconv.Itoa(len(man.Parts))
+					partAbs, aerr := e.DocumentAbsPath(p.Rel)
+					if aerr != nil {
+						return "", fmt.Errorf("filed but part %d/%d unresolvable: %w", i+1, len(man.Parts), aerr)
+					}
+					if _, err := e.IndexDocument(partAbs, collection, pmeta); err != nil {
+						return "", fmt.Errorf("filed but part %d/%d not vectorized: %w", i+1, len(man.Parts), err)
+					}
+				}
+				res.Indexed++
+				return file.Rel, nil
+			}
 		}
 		if _, err := e.IndexDocument(file.Path, collection, meta); err != nil {
 			return "", fmt.Errorf("filed but not vectorized: %w", err)
