@@ -204,3 +204,19 @@ func TestIndexRejectsSourcesOverChunkCap(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// A part is never split again: line-aligned parts sit marginally over the
+// threshold, and nesting splits would fragment recall.
+func TestSplitRefusesParts(t *testing.T) {
+	eng, _ := newSplitTestEngine(t, settings.Settings{ActiveBackend: BackendVectra, SplitThresholdMB: 1}, 500, 30)
+	rel := "big.txt.parts/part-001.txt"
+	if err := os.MkdirAll(filepath.Join(eng.DocumentsDir(), "big.txt.parts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(eng.DocumentsDir(), rel), []byte(strings.Repeat("a", (1<<20)+10)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.SplitLargeDocument(rel); err == nil || !strings.Contains(err.Error(), "already a part") {
+		t.Fatalf("expected a refusal to split a part, got %v", err)
+	}
+}

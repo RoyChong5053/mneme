@@ -308,7 +308,10 @@ func (m *Manager) SubmitIndexFile(rel, absPath, collection, backend string, opts
 	if err != nil {
 		return nil, nil, err
 	}
-	if rel == "" || st.Size() <= m.eng.SplitThresholdBytes() {
+	// Parts (and files outside the vault) are indexed as-is: a line-aligned
+	// part sits marginally over the threshold, and splitting it again would
+	// nest .parts directories.
+	if rel == "" || strings.Contains(rel, ".parts/") || st.Size() <= m.eng.SplitThresholdBytes() {
 		return []*Job{m.SubmitIndex(absPath, collection, backend, opts, rebuild, nil, "")}, nil, nil
 	}
 	if rebuild {

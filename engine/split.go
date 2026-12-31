@@ -94,7 +94,14 @@ func LoadSplitManifest(abs string) (*SplitManifest, error) {
 // parts when it is larger than the split threshold; files within the
 // threshold are left alone and (nil, nil) is returned. The original file is
 // kept; parts land in <rel>.parts/ with a manifest.
+//
+// A part is never split again: line-aligned parts sit marginally over the
+// threshold (they end at the first newline after the mark), and splitting a
+// part would nest .parts directories and fragment recall.
 func (e *Engine) SplitLargeDocument(rel string) (*SplitManifest, error) {
+	if strings.Contains(rel, ".parts/") {
+		return nil, fmt.Errorf("%s is already a part of a split document — index it as-is, do not split it again", rel)
+	}
 	abs, err := e.docAbsolutePath(rel)
 	if err != nil {
 		return nil, err
