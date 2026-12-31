@@ -14,6 +14,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +76,16 @@ type Job struct {
 	PagesDone  int `json:"pages_done,omitempty"`
 	PagesTotal int `json:"pages_total,omitempty"`
 
+	// Attempts/MaxAttempts expose automatic retries for transient embedding
+	// failures (one-api/upstream busy or unreachable), so the dashboard shows
+	// that a failed attempt is being retried instead of reporting a dead job.
+	Attempts    int    `json:"attempts,omitempty"`
+	MaxAttempts int    `json:"max_attempts,omitempty"`
+	RetryAt     string `json:"retry_at,omitempty"`
+	// LastError keeps the previous attempt's error while a retry is pending;
+	// Error is reserved for a terminal failure.
+	LastError string `json:"last_error,omitempty"`
+
 	CreatedAt  string `json:"created_at"`
 	FinishedAt string `json:"finished_at,omitempty"`
 
@@ -90,9 +103,19 @@ type Manager struct {
 	seq    atomic.Uint64
 	jobs   map[string]*Job
 	order  []string
+
+	// maxAttempts bounds automatic retries of an index job on a transient
+	// embedding failure; sleep is overridable in tests.
+	maxAttempts int
+	sleep       func(time.Duration)
 }
 
-const maxKeptJobs = 50
+const (
+	maxKeptJobs             = 50
+	defaultIndexMaxAttempts = 5
+	indexRetryBaseDelay     = 15 * time.Second
+	indexRetryMaxDelay      = 120 * time.Second
+)
 
 // NewManager builds a manager with maxConcurrent index workers (<=0 => 2).
 // eng may be nil for tests that only exercise generic tasks.
@@ -101,10 +124,12 @@ func NewManager(eng *engine.Engine, maxConcurrent int) *Manager {
 		maxConcurrent = 2
 	}
 	return &Manager{
-		eng:    eng,
-		sem:    make(chan struct{}, maxConcurrent),
-		webSem: make(chan struct{}, 1),
-		jobs:   make(map[string]*Job),
+		eng:         eng,
+		sem:         make(chan struct{}, maxConcurrent),
+		webSem:      make(chan struct{}, 1),
+		jobs:        make(map[string]*Job),
+		maxAttempts: defaultIndexMaxAttempts,
+		sleep:       time.Sleep,
 	}
 }
 
@@ -260,35 +285,56 @@ func (m *Manager) SubmitIndex(absPath, collection, backend string, opts *engine.
 }
 
 func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool) {
-	m.sem <- struct{}{} // wait for a worker slot
-	defer func() { <-m.sem }()
+	maxAttempts := m.maxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultIndexMaxAttempts
+	}
+	m.update(job.ID, func(j *Job) {
+		j.MaxAttempts = maxAttempts
+		j.State = StateRunning
+		j.Stage = "reading"
+	})
 
-	m.update(job.ID, func(j *Job) { j.State = StateRunning; j.Stage = "reading" })
-	prog := func(done, total int) {
-		m.update(job.ID, func(j *Job) {
-			j.Stage = "upserting"
-			j.DoneChunks = done
-			j.TotalChunks = total
-		})
-	}
-	m.update(job.ID, func(j *Job) { j.Stage = "chunking+embedding" })
 	var (
-		res *engine.IndexResult
-		err error
+		res     *engine.IndexResult
+		err     error
+		attempt int
 	)
-	if rebuild {
-		res, err = m.eng.ReindexDocumentOn(backend, absPath, collection, nil, opts, prog)
-	} else {
-		res, err = m.eng.IndexDocumentOn(backend, absPath, collection, nil, opts, prog)
+	for attempt = 1; attempt <= maxAttempts; attempt++ {
+		res, err = m.runIndexAttempt(job, absPath, collection, backend, opts, rebuild, attempt)
+		if err == nil {
+			break
+		}
+		if !isRetryableIndexError(err) || attempt == maxAttempts {
+			break
+		}
+		delay := indexRetryDelay(attempt)
+		retryAt := time.Now().Add(delay).UTC().Format(time.RFC3339)
+		m.update(job.ID, func(j *Job) {
+			j.State = StateRunning
+			j.Stage = fmt.Sprintf("retrying in %s (attempt %d/%d)", delay.Round(time.Second), attempt+1, maxAttempts)
+			j.RetryAt = retryAt
+			j.LastError = err.Error()
+			j.Error = ""
+		})
+		log.Printf("job %s: index %s attempt %d/%d failed: %v (retrying in %s)",
+			job.ID, collection, attempt, maxAttempts, err, delay)
+		m.sleep(delay)
 	}
+
 	m.finish(job.ID, func(j *Job) {
+		j.Attempts = attempt
+		j.RetryAt = ""
 		if err != nil {
 			j.State = StateError
 			j.Stage = "failed"
 			j.Error = err.Error()
+			j.LastError = err.Error()
 		} else {
 			j.State = StateDone
 			j.Stage = "done"
+			j.Error = ""
+			j.LastError = ""
 			j.Chunks = res.ChunksIndexed
 			j.DoneChunks = res.ChunksIndexed
 			j.TotalChunks = res.ChunksIndexed
@@ -313,6 +359,123 @@ func (m *Manager) runIndex(job *Job, absPath, collection, backend string, opts *
 			}
 		}
 	})
+}
+
+// runIndexAttempt runs one attempt while holding an index worker slot. The
+// slot is released before the retry backoff sleep so a waiting job can run
+// while this one cools down.
+func (m *Manager) runIndexAttempt(job *Job, absPath, collection, backend string, opts *engine.ChunkOptions, rebuild bool, attempt int) (*engine.IndexResult, error) {
+	m.sem <- struct{}{} // wait for a worker slot
+	defer func() { <-m.sem }()
+
+	m.update(job.ID, func(j *Job) {
+		j.State = StateRunning
+		j.Stage = "reading"
+		j.Attempts = attempt
+		j.RetryAt = ""
+	})
+	prog := func(done, total int) {
+		m.update(job.ID, func(j *Job) {
+			j.Stage = "upserting"
+			j.DoneChunks = done
+			j.TotalChunks = total
+		})
+	}
+	m.update(job.ID, func(j *Job) { j.Stage = "chunking+embedding" })
+	if rebuild {
+		return m.eng.ReindexDocumentOn(backend, absPath, collection, nil, opts, prog)
+	}
+	return m.eng.IndexDocumentOn(backend, absPath, collection, nil, opts, prog)
+}
+
+// indexRetryDelay is the backoff before the next attempt after `attempt`
+// failed: 15s, 30s, 60s, 120s (capped). The longest wait outlasts one-api's
+// 120s channel suspension window, so a job recovers on its own once the
+// channel pool is back instead of sitting failed.
+func indexRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := indexRetryBaseDelay
+	for i := 1; i < attempt; i++ {
+		d *= 2
+		if d >= indexRetryMaxDelay {
+			return indexRetryMaxDelay
+		}
+	}
+	return d
+}
+
+var embedAPIStatusRe = regexp.MustCompile(`embedding api error\s+(\d{3})`)
+
+// isRetryableIndexError distinguishes a transient embedding/upstream failure
+// (one-api busy, no free channel, timeout, network blip) from a permanent
+// one (bad request/auth, dimension/provenance conflict, unreadable file).
+// Only transient failures earn another automatically scheduled attempt.
+func isRetryableIndexError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	if m := embedAPIStatusRe.FindStringSubmatch(msg); len(m) == 2 {
+		if code, convErr := strconv.Atoi(m[1]); convErr == nil {
+			// 408 request timeout, 429 rate limit, 5xx upstream/capacity.
+			return code == 408 || code == 429 || code >= 500
+		}
+	}
+	if strings.Contains(msg, "embedding request failed:") ||
+		strings.Contains(msg, "failed to read response:") ||
+		strings.Contains(msg, "missing embedding for text") {
+		return true
+	}
+	for _, marker := range []string{
+		"no available channels",
+		"deck_busy",
+		"model busy:",
+		"insufficient memory",
+		"connection refused",
+		"connection reset",
+		"temporary failure",
+		"temporarily unavailable",
+		"network is unreachable",
+		"i/o timeout",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// RetryIndexJob submits a fresh index job with the same file, collection,
+// chunk options and mode as a failed index job. The original failed job stays
+// in the list for its error trail; the dashboard follows the new job.
+func (m *Manager) RetryIndexJob(id string) (*Job, error) {
+	m.mu.Lock()
+	j, ok := m.jobs[id]
+	if !ok {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("job %s not found", id)
+	}
+	cp := *j
+	m.mu.Unlock()
+	if cp.Kind != KindIndex {
+		return nil, fmt.Errorf("only index jobs can be retried")
+	}
+	if cp.State != StateError {
+		return nil, fmt.Errorf("job %s is %s; only failed jobs can be retried", id, cp.State)
+	}
+	if cp.File == "" || cp.Collection == "" {
+		return nil, fmt.Errorf("job %s has no source file or collection", id)
+	}
+	if st, err := os.Stat(cp.File); err != nil || st.IsDir() {
+		return nil, fmt.Errorf("source file is no longer available")
+	}
+	if m.eng == nil {
+		return nil, fmt.Errorf("engine is unavailable")
+	}
+	opts := &engine.ChunkOptions{Size: cp.ChunkSize, OverlapPercent: cp.Overlap, Strategy: cp.Strategy}
+	return m.SubmitIndex(cp.File, cp.Collection, cp.Backend, opts, cp.Rebuild), nil
 }
 
 // Await blocks until the job reaches done/error or d elapses. d<0 waits

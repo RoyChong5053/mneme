@@ -540,6 +540,7 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 .job.error { border-left-color: var(--bad); }
 .job.error .bar i { background: var(--bad); }
 .job small { color: var(--muted); }
+.job-meta button { padding: 2px 9px; font-size: 11.5px; }
 /* Status dot: the job card's state marker. A running job breathes so
    "the indexer is alive" reads at a glance; done/error are static. The nav
    badge (.nav-badge.pulse) echoes the same pulse from any page. */

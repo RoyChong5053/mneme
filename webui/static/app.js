@@ -1455,6 +1455,13 @@ async function clearJobs() {
   toast('Finished jobs cleared');
   loadJobs();
 }
+async function retryJob(id) {
+  try {
+    const job = await api('POST', '/api/jobs/' + encodeURIComponent(id) + '/retry');
+    toast('retry queued as ' + job.id);
+    await loadJobs();
+  } catch (e) { toast('retry failed: ' + e.message, 'err'); }
+}
 // Badge on the Jobs nav item: hidden when idle, a count when work is active,
 // breathing (class pulse) while at least one job is actually running.
 function updateJobBadge(jobs) {
@@ -1513,13 +1520,17 @@ function renderJobs() {
       continue;
     }
     const pct = j.total_chunks ? Math.round(j.done_chunks / j.total_chunks * 100) : (j.state === 'done' ? 100 : 0);
+    const canRetry = j.state === 'error' && j.kind !== 'web' && j.file;
     d.innerHTML = topHtml(j.backend ? '<span class="badge ' + (j.backend === 'vectra' ? 'b-vec' : 'b-on') + '">' + esc(j.backend) + '</span>' : '') +
       '<div class="job-mid">' + esc(j.collection) + (j.rebuild ? '<span class="dim">(rebuild)</span>' : '') +
       '<small>' + esc((j.file || '').split('/').pop()) + '</small></div>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
       '<div class="job-meta"><small>' + j.done_chunks + '/' + (j.total_chunks || '…') + ' chunks (' + pct + '%)' +
       (j.chunks ? ' · ' + j.chunks + ' indexed' : '') + '</small>' +
-      (j.error ? '<span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') + '</div>';
+      (j.attempts ? '<small>attempt ' + j.attempts + (j.max_attempts ? '/' + j.max_attempts : '') + '</small>' : '') +
+      (j.last_error && j.state !== 'error' ? '<span class="err-text">last: ' + esc(j.last_error) + '</span>' : '') +
+      (j.error ? '<span class="err-text">ERR: ' + esc(j.error) + '</span>' : '') +
+      (canRetry ? '<button onclick="withBusy(this, () => retryJob(\'' + esc(j.id) + '\'))">Retry</button>' : '') + '</div>';
     box.appendChild(d);
   }
 }

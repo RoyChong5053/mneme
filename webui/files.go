@@ -185,6 +185,47 @@ func (h *Handler) handleJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, job)
 }
 
+// handleRetryJob re-queues a failed index job as a fresh job with the same
+// file, collection, chunk options and mode. It is the dashboard's manual
+// recovery path; jobs.Manager also retries transient embedding failures on its
+// own with backoff.
+func (h *Handler) handleRetryJob(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	job := h.jobs.Get(id)
+	if job == nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("job not found"))
+		return
+	}
+	if job.Kind != jobs.KindIndex {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("only index jobs can be retried"))
+		return
+	}
+	if job.State != jobs.StateError {
+		writeErr(w, http.StatusConflict, fmt.Errorf("job %s is %s; only failed jobs can be retried", id, job.State))
+		return
+	}
+	rel, err := filepath.Rel(h.docsRoot, job.File)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("job file is outside the docs root"))
+		return
+	}
+	abs, err := jail(h.docsRoot, rel)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if st, err := os.Stat(abs); err != nil || st.IsDir() {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("file not found under docs/"))
+		return
+	}
+	retried, err := h.jobs.RetryIndexJob(id)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, retried)
+}
+
 func (h *Handler) handlePreview(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path           string `json:"path"`

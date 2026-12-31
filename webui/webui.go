@@ -135,6 +135,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /api/jobs", h.requireAuth(h.handleJobs))
 	mux.HandleFunc("POST /api/jobs/clear", h.requireAuth(h.handleClearJobs))
 	mux.HandleFunc("GET /api/jobs/{id}", h.requireAuth(h.handleJob))
+	mux.HandleFunc("POST /api/jobs/{id}/retry", h.requireAuth(h.handleRetryJob))
 	mux.HandleFunc("POST /api/preview", h.requireAuth(h.handlePreview))
 	mux.HandleFunc("GET /api/registry/backup", h.requireAuth(h.handleBackup))
 	mux.HandleFunc("GET /api/audit", h.requireAuth(h.audit))
