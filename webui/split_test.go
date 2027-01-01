@@ -79,6 +79,69 @@ func TestDocumentSplitEndpoint(t *testing.T) {
 	}
 }
 
+// Opening a split original in the reader must answer with the part manifest,
+// not an empty body; opening a part returns that part's text.
+func TestDocumentRawSplitOriginalAndPart(t *testing.T) {
+	h, eng := newDocumentHandler(t)
+	docsDir := eng.DocumentsDir()
+
+	bigRel := "big.txt"
+	big := strings.Repeat("alpha\n", (10<<20)/6+1)
+	if err := os.WriteFile(filepath.Join(docsDir, bigRel), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	man, err := eng.SplitLargeDocument(bigRel)
+	if err != nil || man == nil || len(man.Parts) < 2 {
+		t.Fatalf("split failed: man=%+v err=%v", man, err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/documents/raw?path="+bigRel, nil)
+	h.handleDocumentRaw(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("raw original status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Body  string `json:"body"`
+		Split *struct {
+			Parts []struct {
+				File string `json:"file"`
+				Rel  string `json:"rel"`
+			} `json:"parts"`
+		} `json:"split"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Split == nil || len(resp.Split.Parts) != len(man.Parts) {
+		t.Fatalf("expected split manifest with %d parts, got %+v", len(man.Parts), resp.Split)
+	}
+	if resp.Body == "" || !strings.Contains(resp.Body, man.Parts[0].Rel) {
+		t.Fatalf("split original body should list parts, got %q", resp.Body)
+	}
+
+	partRel := man.Parts[0].Rel
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/api/documents/raw?path="+partRel, nil)
+	h.handleDocumentRaw(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("raw part status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var partResp struct {
+		Body  string          `json:"body"`
+		Split json.RawMessage `json:"split"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &partResp); err != nil {
+		t.Fatal(err)
+	}
+	if partResp.Body == "" || !strings.Contains(partResp.Body, "alpha") {
+		t.Fatalf("part body missing content")
+	}
+	if len(partResp.Split) != 0 {
+		t.Fatalf("a part must not carry a split manifest, got %s", partResp.Split)
+	}
+}
+
 // engineSplitMan mirrors engine.SplitManifest for JSON decoding in tests.
 type engineSplitMan = struct {
 	Original string `json:"original"`

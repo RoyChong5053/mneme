@@ -662,6 +662,10 @@ tr.disabled td:first-child { color: var(--faint); text-decoration: line-through;
 #dm-body .h2 { font-size: 1.3em; }
 #dm-body .h3 { font-size: 1.16em; }
 #dm-body .h4, #dm-body .h5, #dm-body .h6 { font-size: 1.05em; }
+.split-parts { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2, var(--bg)); white-space: normal; }
+.split-head { font-size: .9em; color: var(--muted); margin-bottom: 2px; }
+.split-part { text-align: left; font: inherit; font-size: .92em; padding: 6px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+.split-part:hover { border-color: var(--accent, var(--warn)); }
 /* document reader */
 #doc-modal .modal { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
 #doc-modal .modal.reader-full { max-width: 100%; height: calc(100dvh - 32px); }

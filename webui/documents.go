@@ -165,6 +165,24 @@ func (h *Handler) handleDocumentSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// formatSplitSummary renders the manifest of a split document as text for the
+// dashboard reader. The structured split manifest rides alongside it in the
+// raw response so the UI can make each part clickable.
+func formatSplitSummary(man *engine.SplitManifest) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This document was split into %d parts at ingest (original %s, threshold %d MB, split %s).\n\n",
+		len(man.Parts), engine.HumanBytes(man.OriginalBytes), man.ThresholdMB, man.CreatedAt)
+	b.WriteString("The original is kept whole — download it for the full text. Each part is indexed separately.\n\nParts:\n")
+	for i, p := range man.Parts {
+		sum := p.SHA256
+		if len(sum) > 12 {
+			sum = sum[:12]
+		}
+		fmt.Fprintf(&b, "  %d/%d  %s  (%s, sha256 %s…)\n", i+1, len(man.Parts), p.Rel, engine.HumanBytes(p.Bytes), sum)
+	}
+	return b.String()
+}
+
 // handleDocumentRaw reads one document out of the vault.
 func (h *Handler) handleDocumentRaw(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimSpace(r.URL.Query().Get("path"))
@@ -177,12 +195,23 @@ func (h *Handler) handleDocumentRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := doc.Body
+	if doc.Split != nil {
+		// A split original has no single body: answer with its part list so
+		// the reader shows a summary and links to the parts instead of a
+		// blank page.
+		body = formatSplitSummary(doc.Split)
+	}
+	resp := map[string]any{
 		"path":      doc.Rel,
 		"docs_path": h.eng.DocsPath(doc.Rel),
 		"meta":      doc.Meta,
-		"body":      doc.Body,
-	})
+		"body":      body,
+	}
+	if doc.Split != nil {
+		resp["split"] = doc.Split
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleDocumentDownload streams one vault file back byte for byte (YAML

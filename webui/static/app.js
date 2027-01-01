@@ -1085,8 +1085,10 @@ async function openDoc(path, q) {
   let d;
   try { d = await api('GET', '/api/documents/raw?path=' + encodeURIComponent(path)); } catch (e) { toast('open failed: ' + e.message, 'err'); return; }
   readerPath = d.path || path;
-  document.getElementById('dm-title').textContent = d.meta.title || path;
+  const baseName = path.split('/').pop();
+  document.getElementById('dm-title').textContent = d.meta.title || (d.split ? baseName + ' (split)' : path);
   document.getElementById('dm-meta').textContent = [
+    d.split ? 'split into ' + d.split.parts.length + ' parts' : '',
     d.meta.channel ? d.meta.channel + '/' + d.meta.category : '',
     d.meta.url || '',
     d.meta.published_at ? 'published ' + d.meta.published_at : '',
@@ -1101,6 +1103,25 @@ async function openDoc(path, q) {
   readerHits = [];
   readerHitIdx = -1;
   readerCurChapter = -1;
+  if (d.split && d.split.parts && d.split.parts.length) {
+    const box = document.createElement('div');
+    box.className = 'split-parts';
+    const head = document.createElement('div');
+    head.className = 'split-head';
+    head.textContent = 'This document is split into ' + d.split.parts.length + ' parts — open one:';
+    box.appendChild(head);
+    d.split.parts.forEach(function (p, i) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'split-part';
+      const mb = p.bytes >= 1048576 ? (p.bytes / 1048576).toFixed(1) + 'MB' : p.bytes >= 1024 ? (p.bytes / 1024).toFixed(1) + 'KB' : p.bytes + 'B';
+      btn.textContent = (i + 1) + '/' + d.split.parts.length + '  ' + p.file + '  (' + mb + ')';
+      btn.title = p.rel;
+      btn.onclick = function () { openDoc(p.rel); };
+      box.appendChild(btn);
+    });
+    pre.appendChild(box);
+  }
   const needle = (q || '').toLowerCase();
   for (const ln of (d.body || '').split('\n')) {
     const div = document.createElement('div');

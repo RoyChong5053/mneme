@@ -225,6 +225,12 @@ func (e *Engine) docScanRoots(opts DocSearchOptions) ([]string, error) {
 			return nil, nil
 		}
 		scanRoot = clean
+		// An explicit path may be a single file (e.g. one part of a split
+		// document): hand it straight to rg/builtin instead of treating it
+		// as a directory.
+		if st, err := os.Stat(clean); err == nil && !st.IsDir() {
+			return []string{clean}, nil
+		}
 	}
 
 	var bases []string

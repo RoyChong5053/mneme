@@ -50,6 +50,34 @@ func TestSearchDocumentsBuiltin(t *testing.T) {
 	}
 }
 
+// An explicit file path (e.g. one part of a split document) must be searched
+// directly rather than being treated as a directory.
+func TestSearchDocumentsFilePath(t *testing.T) {
+	e := newVaultEngine(t)
+	e.config.DocSearchBackend = "builtin"
+	rel := writeVaultDoc(t, e, "upload", "Big prompts", "first line\nneedle one\ntail")
+	// A mirror part file under .parts, as produced by a split.
+	dir := filepath.Join(e.documentsDir(), filepath.Dir(rel), filepath.Base(rel)+".parts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	partRel := filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(rel)+".parts", "part-001.txt"))
+	if err := os.WriteFile(filepath.Join(e.documentsDir(), filepath.FromSlash(partRel)), []byte("part body needle two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := e.SearchDocuments(DocSearchOptions{Query: "needle two", Path: partRel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Documents) != 1 {
+		t.Fatalf("expected 1 hit in the part file, got %d (%+v)", len(res.Documents), res)
+	}
+	if res.Documents[0].Path != partRel {
+		t.Errorf("hit path = %q, want %q", res.Documents[0].Path, partRel)
+	}
+}
+
 func TestSearchDocumentsIsCaseInsensitiveByDefault(t *testing.T) {
 	e := newVaultEngine(t)
 	e.config.DocSearchBackend = "builtin"
