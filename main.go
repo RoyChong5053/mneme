@@ -154,8 +154,10 @@ func main() {
 	mcpServer := mcp.NewServer()
 
 	// Background-task registry for the dashboard's async file indexing. The MCP
-	// tools are synchronous and do not use it.
-	jobsMgr := jobs.NewManager(eng, 2)
+	// tools are synchronous and do not use it. One index worker: concurrent
+	// jobs each hold tens of thousands of chunks in RAM and would overlap with
+	// queued MCP calls on a small host.
+	jobsMgr := jobs.NewManager(eng, 1)
 
 	// Register all RAG tools
 	mcp.RegisterTools(mcpServer, eng)

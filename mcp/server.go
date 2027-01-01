@@ -24,6 +24,13 @@ type Server struct {
 	mu       sync.RWMutex
 	tools    map[string]Tool
 	handlers map[string]ToolHandler
+
+	// callSem serializes tools/call: this is a single small server, and a
+	// collection search or index holds the whole collection's chunks in RAM.
+	// Concurrent tool calls multiply that peak until the host swaps, so later
+	// calls queue here instead of running in parallel. initialize/tools/list
+	// do not take it.
+	callSem chan struct{}
 }
 
 // NewServer creates a new MCP server
@@ -31,6 +38,7 @@ func NewServer() *Server {
 	return &Server{
 		tools:    make(map[string]Tool),
 		handlers: make(map[string]ToolHandler),
+		callSem:  make(chan struct{}, 1),
 	}
 }
 
@@ -125,6 +133,22 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, ctx context.Context, req
 	if !ok {
 		s.sendError(w, req.ID, ErrMethodNotFound, fmt.Sprintf("Tool not found: %s", params.Name))
 		return
+	}
+
+	// One tool call at a time. Waiting clients keep their request context, so
+	// a client that gives up while queued is removed without running.
+	queuedAt := time.Now()
+	select {
+	case s.callSem <- struct{}{}:
+		defer func() { <-s.callSem }()
+	case <-ctx.Done():
+		waited := time.Since(queuedAt)
+		log.Printf("Tool %s cancelled while queued after %s: %v | args: %s", params.Name, waited, ctx.Err(), summarizeArgs(params.Arguments))
+		s.sendError(w, req.ID, ErrInternal, fmt.Sprintf("request cancelled while waiting in the tool queue after %s: %v", waited.Round(time.Millisecond), ctx.Err()))
+		return
+	}
+	if waited := time.Since(queuedAt); waited > 100*time.Millisecond {
+		log.Printf("Tool %s waited %s in queue", params.Name, waited.Round(time.Millisecond))
 	}
 
 	startedAt := time.Now()
